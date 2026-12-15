@@ -28,7 +28,7 @@
 
 ```bash
 # 1. Клонировать репозиторий
-git clone <ссылка-на-репозиторий>
+git clone https://github.com/Art97GOD/diplom.git
 cd vkr_system
 
 # 2. Виртуальное окружение
