@@ -1,0 +1,106 @@
+{% extends "core/base.html" %}
+{% block title %}Дашборд — ВКР Трекер{% endblock %}
+{% block content %}
+<h3 class="mb-4">Дашборд</h3>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-3"><div class="card card-stat"><div class="card-body"><div class="text-muted small">Тем ВКР</div><div class="fs-3 fw-bold">{{ total_topics }}</div></div></div></div>
+  <div class="col-md-3"><div class="card card-stat"><div class="card-body"><div class="text-muted small">Этапов всего</div><div class="fs-3 fw-bold">{{ total_stages }}</div></div></div></div>
+  <div class="col-md-3"><div class="card card-stat"><div class="card-body"><div class="text-muted small">Просрочено этапов</div><div class="fs-3 fw-bold text-danger">{{ overdue_count }}</div></div></div></div>
+  <div class="col-md-3"><div class="card card-stat"><div class="card-body"><div class="text-muted small">Средний прогресс</div><div class="fs-3 fw-bold">{{ avg_progress }}%</div></div></div></div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="card card-stat mb-4">
+      <div class="card-header bg-white"><strong>Мои темы ВКР</strong></div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover mb-0">
+            <thead class="table-light"><tr><th>Тема</th><th>Студент</th><th>Руководитель</th><th>Прогресс</th><th></th></tr></thead>
+            <tbody>
+            {% for t in topics %}
+              <tr>
+                <td>{{ t.title }}</td>
+                <td>{{ t.student.full_name|default:t.student.username }}</td>
+                <td>{{ t.supervisor.full_name|default:t.supervisor.username }}</td>
+                <td style="min-width:140px">
+                  <div class="progress" style="height:18px;">
+                    <div class="progress-bar" style="width: {{ t.progress_percent }}%">{{ t.progress_percent }}%</div>
+                  </div>
+                </td>
+                <td><a class="btn btn-sm btn-outline-primary" href="{% url 'topic_detail' t.pk %}">Открыть</a></td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="5" class="text-muted p-3">Тем пока нет.</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card card-stat">
+      <div class="card-header bg-white"><strong>Ближайшие и просроченные дедлайны</strong></div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table mb-0">
+            <thead class="table-light"><tr><th>Тема</th><th>Этап</th><th>План</th><th>Статус</th></tr></thead>
+            <tbody>
+            {% for s in overdue_stages %}
+              <tr class="table-danger">
+                <td><a href="{% url 'topic_detail' s.topic_id %}">{{ s.topic.title|truncatechars:60 }}</a></td>
+                <td>{{ s.stage.name }}</td>
+                <td>{{ s.plan_date|date:"d.m.Y" }}</td>
+                <td><span class="badge bg-danger">Просрочено</span></td>
+              </tr>
+            {% endfor %}
+            {% for s in soon_stages %}
+              <tr>
+                <td><a href="{% url 'topic_detail' s.topic_id %}">{{ s.topic.title|truncatechars:60 }}</a></td>
+                <td>{{ s.stage.name }}</td>
+                <td>{{ s.plan_date|date:"d.m.Y" }}</td>
+                <td><span class="badge bg-warning text-dark">Скоро дедлайн</span></td>
+              </tr>
+            {% endfor %}
+            {% if not overdue_stages and not soon_stages %}
+              <tr><td colspan="4" class="text-muted p-3">Просроченных и ближайших дедлайнов нет.</td></tr>
+            {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card card-stat mb-4">
+      <div class="card-header bg-white d-flex justify-content-between"><strong>Уведомления</strong><a href="{% url 'notifications' %}" class="small">Все</a></div>
+      <div class="card-body">
+        {% for n in notifications %}
+          <div class="mb-2 pb-2 border-bottom small">
+            <div>{{ n.text }}</div>
+            <div class="text-muted">{{ n.created_at|date:"d.m.Y H:i" }}</div>
+          </div>
+        {% empty %}
+          <div class="text-muted small">Новых уведомлений нет.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    {% if recent_logs %}
+    <div class="card card-stat">
+      <div class="card-header bg-white"><strong>Последние действия</strong></div>
+      <div class="card-body">
+        {% for l in recent_logs %}
+          <div class="mb-2 pb-2 border-bottom small">
+            <div><strong>{{ l.user.full_name|default:l.user.username }}</strong> — {{ l.action }}</div>
+            <div class="text-muted">{{ l.entity }} #{{ l.entity_id }} · {{ l.created_at|date:"d.m.Y H:i" }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

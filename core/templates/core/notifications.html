@@ -1,0 +1,27 @@
+{% extends "core/base.html" %}
+{% block title %}Уведомления{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="mb-0">Уведомления</h3>
+  <form method="post" action="{% url 'notifications_read' %}">{% csrf_token %}
+    <button class="btn btn-outline-secondary btn-sm">Отметить все прочитанными</button>
+  </form>
+</div>
+
+<div class="card card-stat">
+  <div class="list-group list-group-flush">
+    {% for n in items %}
+      <div class="list-group-item {% if not n.is_read %}list-group-item-warning{% endif %}">
+        <div>{{ n.text }}</div>
+        <div class="small text-muted">
+          {{ n.created_at|date:"d.m.Y H:i" }}
+          {% if n.link %} · <a href="{{ n.link }}">Открыть</a>{% endif %}
+          {% if not n.is_read %} · <span class="badge bg-warning text-dark">новое</span>{% endif %}
+        </div>
+      </div>
+    {% empty %}
+      <div class="p-3 text-muted">Уведомлений нет.</div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

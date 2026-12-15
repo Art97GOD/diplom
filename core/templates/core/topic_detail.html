@@ -1,0 +1,74 @@
+{% extends "core/base.html" %}
+{% block title %}Тема ВКР{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3">
+  <div>
+    <h3 class="mb-1">{{ topic.title }}</h3>
+    <div class="text-muted">
+      Студент: <strong>{{ topic.student.full_name|default:topic.student.username }}</strong>
+      {% if topic.student.group %} ({{ topic.student.group.name }}){% endif %} ·
+      Руководитель: <strong>{{ topic.supervisor.full_name|default:topic.supervisor.username }}</strong> ·
+      Утверждена: {{ topic.approved_date|date:"d.m.Y" }}
+    </div>
+  </div>
+  {% if can_edit %}
+  <a class="btn btn-outline-secondary" href="{% url 'topic_edit' topic.pk %}">Редактировать тему</a>
+  {% endif %}
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-4"><div class="card card-stat"><div class="card-body"><div class="text-muted small">Прогресс</div><div class="fs-3 fw-bold">{{ progress }}%</div>
+    <div class="progress mt-2" style="height:10px;"><div class="progress-bar" style="width: {{ progress }}%"></div></div></div></div></div>
+  <div class="col-md-4"><div class="card card-stat"><div class="card-body"><div class="text-muted small">Статус темы</div><div class="fs-5 fw-semibold mt-2">{{ topic.get_status_display }}</div></div></div></div>
+  <div class="col-md-4"><div class="card card-stat"><div class="card-body"><div class="text-muted small">Просроченных этапов</div><div class="fs-3 fw-bold {% if overdue_count %}text-danger{% endif %}">{{ overdue_count }}</div></div></div></div>
+</div>
+
+<div class="card card-stat">
+  <div class="card-header bg-white"><strong>План этапов и контроль сроков</strong></div>
+  <div class="table-responsive">
+    <table class="table table-hover mb-0 align-middle">
+      <thead class="table-light">
+        <tr>
+          <th style="width:40px">#</th>
+          <th>Этап</th>
+          <th>План</th>
+          <th>Факт</th>
+          <th>Прогресс</th>
+          <th>Статус</th>
+          <th>Замечания/материалы</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for s in stages %}
+        <tr class="{% if s.is_overdue %}table-danger{% elif s.status.code == 'done' %}table-success{% endif %}">
+          <td>{{ s.stage.order_num }}</td>
+          <td>{{ s.stage.name }}</td>
+          <td>{{ s.plan_date|date:"d.m.Y" }}</td>
+          <td>{{ s.fact_date|date:"d.m.Y"|default:"—" }}</td>
+          <td style="min-width:120px">
+            <div class="progress" style="height:16px;"><div class="progress-bar" style="width: {{ s.progress_percent }}%">{{ s.progress_percent }}%</div></div>
+          </td>
+          <td>
+            <span class="badge" style="background: {{ s.status.color }}">{{ s.status.name }}</span>
+            {% if s.is_overdue %}<div class="small text-danger">просрочено</div>{% endif %}
+          </td>
+          <td class="small">
+            {% if s.comment %}<div class="mb-1"><strong>Комментарий:</strong> {{ s.comment|truncatechars:80 }}</div>{% endif %}
+            {% for c in s.comments.all|slice:":2" %}
+              <div class="text-muted">• {{ c.author.full_name|default:c.author.username }}: {{ c.text|truncatechars:70 }}</div>
+            {% endfor %}
+            {% for m in s.materials.all|slice:":2" %}
+              <div>📎 {% if m.url %}<a href="{{ m.url }}" target="_blank">{{ m.title }}</a>{% else %}{{ m.title }}{% endif %}</div>
+            {% endfor %}
+          </td>
+          <td><a class="btn btn-sm btn-outline-primary" href="{% url 'workstage_edit' s.pk %}">Обновить</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8" class="text-muted p-3">Этапы не сформированы.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

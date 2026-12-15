@@ -1,0 +1,45 @@
+{% extends "core/base.html" %}
+{% block title %}{% if object %}Редактирование темы{% else %}Новая тема{% endif %}{% endblock %}
+{% block content %}
+<h3 class="mb-3">{% if object %}Редактирование темы ВКР{% else %}Создание темы ВКР{% endif %}</h3>
+<div class="card card-stat">
+  <div class="card-body">
+    <form method="post">
+      {% csrf_token %}
+      <div class="mb-3">
+        <label class="form-label">Тема</label>
+        {{ form.title }} {{ form.title.errors }}
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Описание</label>
+        {{ form.description }} {{ form.description.errors }}
+      </div>
+      <div class="row">
+        <div class="col-md-6 mb-3">
+          <label class="form-label">Студент</label>
+          {{ form.student }} {{ form.student.errors }}
+        </div>
+        <div class="col-md-6 mb-3">
+          <label class="form-label">Руководитель</label>
+          {{ form.supervisor }} {{ form.supervisor.errors }}
+        </div>
+      </div>
+      <div class="row">
+        <div class="col-md-4 mb-3">
+          <label class="form-label">Дата утверждения</label>
+          {{ form.approved_date }} {{ form.approved_date.errors }}
+        </div>
+        <div class="col-md-4 mb-3">
+          <label class="form-label">Статус</label>
+          {{ form.status }} {{ form.status.errors }}
+        </div>
+      </div>
+      <button class="btn btn-primary" type="submit">Сохранить</button>
+      <a class="btn btn-outline-secondary" href="{% url 'topic_list' %}">Отмена</a>
+      {% if not object %}
+      <p class="text-muted small mt-3 mb-0">После сохранения план этапов будет создан автоматически.</p>
+      {% endif %}
+    </form>
+  </div>
+</div>
+{% endblock %}

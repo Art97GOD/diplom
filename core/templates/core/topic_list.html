@@ -1,0 +1,43 @@
+{% extends "core/base.html" %}
+{% block title %}Темы ВКР{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="mb-0">Темы ВКР</h3>
+  <a class="btn btn-primary" href="{% url 'topic_create' %}">+ Создать тему</a>
+</div>
+
+<form class="row g-2 mb-3" method="get">
+  <div class="col-md-4">
+    <input class="form-control" type="text" name="q" value="{{ q }}" placeholder="Поиск по теме или студенту">
+  </div>
+  <div class="col-auto"><button class="btn btn-outline-secondary">Найти</button></div>
+</form>
+
+<div class="card card-stat">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr><th>Тема</th><th>Студент</th><th>Группа</th><th>Руководитель</th><th>Дата утверждения</th><th>Статус</th><th></th></tr>
+      </thead>
+      <tbody>
+      {% for t in topics %}
+        <tr>
+          <td>{{ t.title }}</td>
+          <td>{{ t.student.full_name|default:t.student.username }}</td>
+          <td>{{ t.student.group.name|default:"—" }}</td>
+          <td>{{ t.supervisor.full_name|default:t.supervisor.username }}</td>
+          <td>{{ t.approved_date|date:"d.m.Y" }}</td>
+          <td>{{ t.get_status_display }}</td>
+          <td class="text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'topic_detail' t.pk %}">Открыть</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'topic_edit' t.pk %}">Изменить</a>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7" class="text-muted p-3">Тем пока нет.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

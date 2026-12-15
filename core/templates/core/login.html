@@ -1,0 +1,36 @@
+{% extends "core/base.html" %}
+{% block title %}Вход — ВКР Трекер{% endblock %}
+{% block content %}
+<div class="row justify-content-center mt-5">
+  <div class="col-md-4">
+    <div class="card shadow-sm">
+      <div class="card-body p-4">
+        <h4 class="mb-3 text-center">Вход в систему</h4>
+        <p class="text-muted text-center small">Система сопровождения ВКР</p>
+        <form method="post">
+          {% csrf_token %}
+          {% if form.non_field_errors %}
+            <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+          {% endif %}
+          <div class="mb-3">
+            <label class="form-label">Логин</label>
+            {{ form.username }}
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Пароль</label>
+            {{ form.password }}
+          </div>
+          <button class="btn btn-primary w-100" type="submit">Войти</button>
+        </form>
+        <hr>
+        <div class="small text-muted">
+          Демо (после <code>python manage.py seed_demo</code>):<br>
+          student / student12345<br>
+          supervisor / supervisor12345<br>
+          admin / admin12345
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

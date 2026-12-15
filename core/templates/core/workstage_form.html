@@ -1,0 +1,90 @@
+{% extends "core/base.html" %}
+{% block title %}Обновление этапа{% endblock %}
+{% block content %}
+<h3 class="mb-1">Обновление этапа</h3>
+<p class="text-muted mb-3">{{ topic.title }}<br><strong>{{ ws.stage.name }}</strong></p>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card card-stat">
+      <div class="card-body">
+        <form method="post" enctype="multipart/form-data">
+          {% csrf_token %}
+          <div class="row">
+            <div class="col-md-4 mb-3">
+              <label class="form-label">Плановая дата</label>
+              {{ form.plan_date }}
+              {% if form.plan_date.errors %}<div class="text-danger small">{{ form.plan_date.errors }}</div>{% endif %}
+              {% if form.plan_date.field.disabled %}<div class="form-text">Плановую дату меняет руководитель.</div>{% endif %}
+            </div>
+            <div class="col-md-4 mb-3">
+              <label class="form-label">Фактическая дата</label>
+              {{ form.fact_date }}
+            </div>
+            <div class="col-md-4 mb-3">
+              <label class="form-label">Прогресс, %</label>
+              {{ form.progress_percent }}
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Статус</label>
+            {{ form.status }}
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Комментарий к этапу</label>
+            {{ form.comment }}
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Ссылка на материал</label>
+            {{ form.material_url }}
+          </div>
+
+          <hr>
+          <h6>Добавить замечание (опционально)</h6>
+          <div class="mb-3">{{ comment_form.text }}</div>
+
+          <h6>Добавить материал (опционально)</h6>
+          <div class="mb-2">{{ material_form.title }}</div>
+          <div class="mb-2">{{ material_form.url }}</div>
+          <div class="mb-3">{{ material_form.file }}</div>
+
+          <button class="btn btn-primary" type="submit">Сохранить</button>
+          <a class="btn btn-outline-secondary" href="{% url 'topic_detail' topic.pk %}">Назад</a>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card card-stat mb-3">
+      <div class="card-header bg-white"><strong>История замечаний</strong></div>
+      <div class="card-body">
+        {% for c in ws.comments.all %}
+          <div class="mb-3 pb-2 border-bottom">
+            <div class="small text-muted">{{ c.created_at|date:"d.m.Y H:i" }} — {{ c.author.full_name|default:c.author.username }}</div>
+            <div>{{ c.text }}</div>
+          </div>
+        {% empty %}
+          <div class="text-muted small">Замечаний пока нет.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card card-stat">
+      <div class="card-header bg-white"><strong>Материалы</strong></div>
+      <div class="card-body">
+        {% for m in ws.materials.all %}
+          <div class="mb-2 pb-2 border-bottom small">
+            <div class="fw-semibold">{{ m.title }}</div>
+            {% if m.url %}<div><a href="{{ m.url }}" target="_blank">{{ m.url }}</a></div>{% endif %}
+            {% if m.file %}<div><a href="{{ m.file.url }}" target="_blank">Скачать файл</a></div>{% endif %}
+            <div class="text-muted">{{ m.created_at|date:"d.m.Y H:i" }}</div>
+          </div>
+        {% empty %}
+          <div class="text-muted small">Материалов пока нет.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
