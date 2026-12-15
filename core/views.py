@@ -13,6 +13,7 @@ from django.views.generic import CreateView, DetailView, ListView, UpdateView
 from .forms import LoginForm, MaterialForm, StageCommentForm, TopicForm, WorkStageForm
 from .models import (
     ActivityLog,
+    Material,
     Notification,
     Role,
     Stage,
