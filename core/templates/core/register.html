@@ -1,0 +1,65 @@
+{% extends "core/base.html" %}
+{% block title %}Регистрация — ВКР Трекер{% endblock %}
+{% block content %}
+<div class="row justify-content-center mt-4">
+  <div class="col-md-7 col-lg-6">
+    <div class="card shadow-sm">
+      <div class="card-body p-4">
+        <h4 class="mb-2 text-center">Регистрация</h4>
+        <p class="text-muted text-center small mb-4">Создайте аккаунт. После регистрации откроется короткое обучение по работе в системе.</p>
+        <form method="post" novalidate>
+          {% csrf_token %}
+          {% if form.non_field_errors %}
+            <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+          {% endif %}
+
+          <div class="mb-3">
+            <label class="form-label">Логин</label>
+            {{ form.username }}
+            {% for e in form.username.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="mb-3">
+            <label class="form-label">ФИО</label>
+            {{ form.full_name }}
+            {% for e in form.full_name.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Email (необязательно)</label>
+            {{ form.email }}
+            {% for e in form.email.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="row">
+            <div class="col-md-6 mb-3">
+              <label class="form-label">Роль</label>
+              {{ form.role }}
+              {% for e in form.role.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+            </div>
+            <div class="col-md-6 mb-3">
+              <label class="form-label">Учебная группа (для студента)</label>
+              {{ form.group }}
+              {% for e in form.group.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Пароль</label>
+            {{ form.password1 }}
+            <div class="form-text">{{ form.password1.help_text }}</div>
+            {% for e in form.password1.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Повторите пароль</label>
+            {{ form.password2 }}
+            {% for e in form.password2.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+          </div>
+
+          <button class="btn btn-primary w-100" type="submit">Зарегистрироваться</button>
+        </form>
+        <hr>
+        <div class="text-center small">
+          Уже есть аккаунт? <a href="{% url 'login' %}">Войти</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

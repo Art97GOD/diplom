@@ -10,7 +10,7 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
-from .forms import LoginForm, MaterialForm, StageCommentForm, TopicForm, WorkStageForm
+from .forms import LoginForm, MaterialForm, RegisterForm, StageCommentForm, TopicForm, WorkStageForm
 from .models import (
     ActivityLog,
     Material,
@@ -55,9 +55,66 @@ class LoginView(auth_views.LoginView):
     authentication_form = LoginForm
     redirect_authenticated_user = True
 
+    def get_success_url(self):
+        if not self.request.user.onboarding_completed:
+            return reverse("onboarding")
+        return super().get_success_url()
+
 
 class LogoutView(auth_views.LogoutView):
     next_page = "login"
+
+
+def register(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    if request.method == "POST":
+        form = RegisterForm(request.POST)
+        if form.is_valid():
+            user = form.save()
+            from django.contrib.auth import login
+            login(request, user)
+            log_action(user, "register", "User", user.id, f"Регистрация: {user.username}")
+            messages.success(request, "Аккаунт создан. Добро пожаловать! Пройдите короткое обучение.")
+            return redirect("onboarding")
+    else:
+        form = RegisterForm()
+    return render(request, "core/register.html", {"form": form})
+
+
+@login_required
+def onboarding(request):
+    if request.method == "POST":
+        request.user.onboarding_completed = True
+        request.user.save(update_fields=["onboarding_completed"])
+        messages.success(request, "Обучение завершено. Можно работать в системе.")
+        return redirect("dashboard")
+
+    role = request.user.role_code
+    steps_common = [
+        {"title": "Что это за система", "text": "Это система сопровождения ВКР: здесь ведутся темы выпускных квалификационных работ, этапы, сроки, замечания руководителя и материалы."},
+        {"title": "Навигация", "text": "Используйте меню сверху: «Дашборд» — главная страница, «Темы ВКР» — список тем (для руководителя/администратора), «Уведомления» — напоминания о дедлайнах."},
+        {"title": "Как устроен контроль сроков", "text": "У каждого этапа есть плановая дата, фактическая дата и статус. Если плановая дата прошла, а фактическая не указана, этап помечается как просроченный."},
+    ]
+    role_steps = {
+        "student": [
+            {"title": "Ваш личный кабинет", "text": "На дашборде вы видите свою тему ВКР, прогресс, ближайшие дедлайны и просроченные этапы."},
+            {"title": "Работа с этапами", "text": "Откройте тему ВКР и перейдите в этап. Вы можете указать прогресс, фактическую дату, добавить ссылку/файл и оставить комментарий."},
+            {"title": "Уведомления", "text": "Проверяйте уведомления: система напоминает о приближающихся и просроченных сроках."},
+        ],
+        "supervisor": [
+            {"title": "Ваш личный кабинет", "text": "На дашборде вы видите темы своих студентов, этапы на проверке и просрочки."},
+            {"title": "Темы и этапы", "text": "В разделе «Темы ВКР» можно создать тему, назначить студента и открыть карточку темы. В карточке доступны этапы, статусы и сроки."},
+            {"title": "Проверка работ", "text": "Открывайте этап, оставляйте замечания, меняйте статус (например, «На проверке»/«Выполнено») и прикрепляйте материалы."},
+        ],
+        "admin": [
+            {"title": "Роль администратора", "text": "Администратор видит все темы и пользователей, может создавать темы ВКР и назначать руководителей."},
+            {"title": "Администрирование", "text": "Через /admin доступны справочники (роли, группы, статусы, шаблоны этапов) и управление пользователями."},
+            {"title": "Контроль процесса", "text": "Используйте дашборд и список тем для контроля прогресса и просрочек по всем ВКР."},
+        ],
+    }
+    steps = steps_common + role_steps.get(role, role_steps["student"])
+    return render(request, "core/onboarding.html", {"steps": steps, "role": role})
 
 
 def _ensure_default_statuses():
@@ -155,6 +212,8 @@ def build_notifications_for_user(user):
 @login_required
 def dashboard(request):
     user = request.user
+    if not user.onboarding_completed:
+        return redirect("onboarding")
     build_notifications_for_user(user)
 
     topics = Topic.objects.select_related("student", "supervisor", "student__group").prefetch_related("stages__status", "stages__stage")

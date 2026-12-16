@@ -51,27 +51,36 @@ class Command(BaseCommand):
 
         admin_user, created = User.objects.get_or_create(
             username="admin",
-            defaults={"full_name": "Администратор системы", "role": roles[Role.ADMIN], "is_staff": True, "is_superuser": True},
+            defaults={"full_name": "Администратор системы", "role": roles[Role.ADMIN], "is_staff": True, "is_superuser": True, "onboarding_completed": True},
         )
         if created:
             admin_user.set_password("admin12345")
             admin_user.save()
+        elif not admin_user.onboarding_completed:
+            admin_user.onboarding_completed = True
+            admin_user.save(update_fields=["onboarding_completed"])
 
         supervisor, created = User.objects.get_or_create(
             username="supervisor",
-            defaults={"full_name": "Кириллов Денис Игоревич", "role": roles[Role.SUPERVISOR], "email": "supervisor@example.com"},
+            defaults={"full_name": "Кириллов Денис Игоревич", "role": roles[Role.SUPERVISOR], "email": "supervisor@example.com", "onboarding_completed": True},
         )
         if created:
             supervisor.set_password("supervisor12345")
             supervisor.save()
+        elif not supervisor.onboarding_completed:
+            supervisor.onboarding_completed = True
+            supervisor.save(update_fields=["onboarding_completed"])
 
         student, created = User.objects.get_or_create(
             username="student",
-            defaults={"full_name": "Сепетджян Артур Армемнович", "role": roles[Role.STUDENT], "group": group, "email": "student@example.com"},
+            defaults={"full_name": "Сепетджян Артур Армемнович", "role": roles[Role.STUDENT], "group": group, "email": "student@example.com", "onboarding_completed": True},
         )
         if created:
             student.set_password("student12345")
             student.save()
+        elif not student.onboarding_completed:
+            student.onboarding_completed = True
+            student.save(update_fields=["onboarding_completed"])
 
         topic, t_created = Topic.objects.get_or_create(
             title="Разработка информационной системы сопровождения выполнения выпускных квалификационных работ с контролем этапов и сроков",

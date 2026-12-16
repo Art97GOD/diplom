@@ -47,6 +47,7 @@ class User(AbstractUser):
     group = models.ForeignKey(
         Group, on_delete=models.SET_NULL, verbose_name="Группа", related_name="students", null=True, blank=True
     )
+    onboarding_completed = models.BooleanField("Обучение пройдено", default=False)
 
     class Meta:
         verbose_name = "Пользователь"

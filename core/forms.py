@@ -1,7 +1,9 @@
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm
 
-from .models import Material, StageComment, Topic, User, WorkStage
+from django.contrib.auth.forms import UserCreationForm
+
+from .models import Group, Material, Role, StageComment, Topic, User, WorkStage
 
 
 class LoginForm(AuthenticationForm):
@@ -59,3 +61,45 @@ class MaterialForm(forms.ModelForm):
             "url": forms.URLInput(attrs={"class": "form-control", "placeholder": "Ссылка (если без файла)"}),
             "file": forms.ClearableFileInput(attrs={"class": "form-control"}),
         }
+
+
+class RegisterForm(UserCreationForm):
+    full_name = forms.CharField(label="ФИО", max_length=150, widget=forms.TextInput(attrs={"class": "form-control", "placeholder": "Иванов Иван Иванович"}))
+    email = forms.EmailField(label="Email", required=False, widget=forms.EmailInput(attrs={"class": "form-control", "placeholder": "you@example.com"}))
+    role = forms.ModelChoiceField(label="Роль", queryset=Role.objects.none(), widget=forms.Select(attrs={"class": "form-select"}))
+    group = forms.ModelChoiceField(label="Учебная группа (для студента)", queryset=Group.objects.none(), required=False, widget=forms.Select(attrs={"class": "form-select"}))
+
+    class Meta:
+        model = User
+        fields = ("username", "full_name", "email", "role", "group", "password1", "password2")
+        widgets = {
+            "username": forms.TextInput(attrs={"class": "form-control", "placeholder": "Логин"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["role"].queryset = Role.objects.filter(name__in=[Role.STUDENT, Role.SUPERVISOR]).order_by("name")
+        self.fields["group"].queryset = Group.objects.order_by("name")
+        self.fields["password1"].widget.attrs.update({"class": "form-control"})
+        self.fields["password2"].widget.attrs.update({"class": "form-control"})
+        self.fields["password1"].help_text = "Минимум 8 символов, не только цифры."
+        self.fields["password2"].help_text = "Повторите пароль."
+
+    def clean(self):
+        cleaned = super().clean()
+        role = cleaned.get("role")
+        group = cleaned.get("group")
+        if role and role.name == Role.STUDENT and not group:
+            self.add_error("group", "Студенту нужно выбрать учебную группу.")
+        return cleaned
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        user.full_name = self.cleaned_data["full_name"]
+        user.email = self.cleaned_data.get("email", "")
+        user.role = self.cleaned_data["role"]
+        user.group = self.cleaned_data.get("group")
+        user.onboarding_completed = False
+        if commit:
+            user.save()
+        return user
