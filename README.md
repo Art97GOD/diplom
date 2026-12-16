@@ -18,7 +18,7 @@
 
 | Часть | Что используем |
 |---|---|
-| Backend | Python 3.12, Django 5 |
+| Backend | Python 3.12, Django 6.0 |
 | Frontend | Django Templates, Bootstrap 5, немного JavaScript |
 | БД | SQLite (быстрый старт) / PostgreSQL 16 (по желанию) |
 | Контроль версий | Git + GitHub |
