@@ -1,0 +1,54 @@
+{% extends "core/base.html" %}
+{% block title %}Отчёты{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="mb-0">Отчёты и экспорт</h3>
+  <div class="d-flex gap-2">
+    <a class="btn btn-success" href="{% url 'export_xlsx' %}">Экспорт в Excel (.xlsx)</a>
+    <a class="btn btn-outline-secondary" href="{% url 'report_print' %}" target="_blank">Печатная версия / PDF</a>
+  </div>
+</div>
+
+<div class="card card-stat mb-4">
+  <div class="card-header bg-white"><strong>Сводка по темам ВКР</strong></div>
+  <div class="table-responsive">
+    <table class="table table-hover mb-0">
+      <thead class="table-light"><tr><th>Тема</th><th>Студент</th><th>Группа</th><th>Руководитель</th><th>Прогресс</th><th>Выполнено</th><th>Просрочено</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td><a href="{% url 'topic_detail' r.topic.pk %}">{{ r.topic.title|truncatechars:70 }}</a></td>
+          <td>{{ r.topic.student.full_name }}</td>
+          <td>{{ r.topic.student.group.name|default:"—" }}</td>
+          <td>{{ r.topic.supervisor.full_name }}</td>
+          <td style="min-width:130px"><div class="progress" style="height:16px"><div class="progress-bar" style="width:{{ r.progress }}%">{{ r.progress }}%</div></div></td>
+          <td>{{ r.done }} / {{ r.total }}</td>
+          <td>{% if r.overdue %}<span class="badge bg-danger">{{ r.overdue }}</span>{% else %}<span class="text-muted">0</span>{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7" class="text-muted p-3">Данных нет.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if group_summary %}
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card card-stat">
+      <div class="card-header bg-white"><strong>Сводка по группам</strong></div>
+      <div class="table-responsive"><table class="table mb-0"><thead class="table-light"><tr><th>Группа</th><th>Тем ВКР</th><th>Просрочек</th><th>Средний прогресс</th></tr></thead>
+      <tbody>{% for g in group_summary %}<tr><td>{{ g.group.name }}</td><td>{{ g.topics }}</td><td>{% if g.overdue %}<span class="badge bg-danger">{{ g.overdue }}</span>{% else %}0{% endif %}</td><td>{{ g.avg }}%</td></tr>{% endfor %}</tbody></table></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card card-stat">
+      <div class="card-header bg-white"><strong>Сводка по руководителям</strong></div>
+      <div class="table-responsive"><table class="table mb-0"><thead class="table-light"><tr><th>Руководитель</th><th>Тем ВКР</th><th>Просрочек</th><th>Средний прогресс</th></tr></thead>
+      <tbody>{% for s in sup_summary %}<tr><td>{{ s.supervisor.full_name }}</td><td>{{ s.topics }}</td><td>{% if s.overdue %}<span class="badge bg-danger">{{ s.overdue }}</span>{% else %}0{% endif %}</td><td>{{ s.avg }}%</td></tr>{% endfor %}</tbody></table></div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

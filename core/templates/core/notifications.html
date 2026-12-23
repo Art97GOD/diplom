@@ -3,9 +3,16 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h3 class="mb-0">Уведомления</h3>
-  <form method="post" action="{% url 'notifications_read' %}">{% csrf_token %}
-    <button class="btn btn-outline-secondary btn-sm">Отметить все прочитанными</button>
-  </form>
+  <div class="d-flex gap-2">
+    {% if user.role.name != 'student' %}
+    <form method="post" action="{% url 'notifications_generate' %}">{% csrf_token %}
+      <button class="btn btn-outline-primary btn-sm">Сформировать напоминания</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{% url 'notifications_read' %}">{% csrf_token %}
+      <button class="btn btn-outline-secondary btn-sm">Отметить все прочитанными</button>
+    </form>
+  </div>
 </div>
 
 <div class="card card-stat">
@@ -15,6 +22,7 @@
         <div>{{ n.text }}</div>
         <div class="small text-muted">
           {{ n.created_at|date:"d.m.Y H:i" }}
+          <span class="badge bg-light text-dark border">{{ n.get_category_display }}</span>
           {% if n.link %} · <a href="{{ n.link }}">Открыть</a>{% endif %}
           {% if not n.is_read %} · <span class="badge bg-warning text-dark">новое</span>{% endif %}
         </div>

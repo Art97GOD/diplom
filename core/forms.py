@@ -1,9 +1,7 @@
 from django import forms
-from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 
-from django.contrib.auth.forms import UserCreationForm
-
-from .models import Group, Material, Role, StageComment, Topic, User, WorkStage
+from .models import Group, Material, Milestone, ReminderSetting, Role, StageComment, Topic, User, WorkStage
 
 
 class LoginForm(AuthenticationForm):
@@ -62,6 +60,23 @@ class MaterialForm(forms.ModelForm):
             "file": forms.ClearableFileInput(attrs={"class": "form-control"}),
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["title"].required = False
+
+    def clean_file(self):
+        f = self.cleaned_data.get("file")
+        if not f:
+            return f
+        max_mb = 20
+        if f.size > max_mb * 1024 * 1024:
+            raise forms.ValidationError(f"Файл слишком большой (макс. {max_mb} МБ).")
+        allowed = (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".png", ".jpg", ".jpeg", ".zip", ".txt")
+        name = (f.name or "").lower()
+        if not name.endswith(allowed):
+            raise forms.ValidationError("Недопустимый тип файла. Разрешены: pdf, doc/docx, xls/xlsx, ppt/pptx, png/jpg, zip, txt.")
+        return f
+
 
 class RegisterForm(UserCreationForm):
     full_name = forms.CharField(label="ФИО", max_length=150, widget=forms.TextInput(attrs={"class": "form-control", "placeholder": "Иванов Иван Иванович"}))
@@ -103,3 +118,35 @@ class RegisterForm(UserCreationForm):
         if commit:
             user.save()
         return user
+
+
+class MilestoneForm(forms.ModelForm):
+    class Meta:
+        model = Milestone
+        fields = ["kind", "name", "date", "status", "result", "comment"]
+        widgets = {
+            "kind": forms.Select(attrs={"class": "form-select"}),
+            "name": forms.TextInput(attrs={"class": "form-control", "placeholder": "Например: Предзащита ВКР"}),
+            "date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+            "status": forms.Select(attrs={"class": "form-select"}),
+            "result": forms.TextInput(attrs={"class": "form-control", "placeholder": "Оценка/результат (необязательно)"}),
+            "comment": forms.Textarea(attrs={"class": "form-control", "rows": 2}),
+        }
+
+
+class ReminderSettingForm(forms.ModelForm):
+    class Meta:
+        model = ReminderSetting
+        fields = ["enabled", "days_before", "notify_overdue", "notify_deadline", "notify_status_change"]
+        widgets = {
+            "enabled": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "days_before": forms.NumberInput(attrs={"class": "form-control", "min": 1, "max": 30}),
+            "notify_overdue": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "notify_deadline": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+            "notify_status_change": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        }
+
+
+class BulkShiftForm(forms.Form):
+    shift_days = forms.IntegerField(label="Сдвиг (дней)", widget=forms.NumberInput(attrs={"class": "form-control", "placeholder": "например 7 или -3"}))
+    only_future = forms.BooleanField(label="Только будущие/текущие этапы", required=False, initial=True, widget=forms.CheckboxInput(attrs={"class": "form-check-input"}))

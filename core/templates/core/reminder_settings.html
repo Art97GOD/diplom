@@ -1,0 +1,26 @@
+{% extends "core/base.html" %}
+{% block title %}Настройки напоминаний{% endblock %}
+{% block content %}
+<h3 class="mb-3">Настройки напоминаний</h3>
+<div class="card card-stat" style="max-width: 720px;">
+  <div class="card-body">
+    <p class="text-muted">Настройки определяют, какие уведомления формируются автоматически (при открытии дашборда) и при ручном запуске.</p>
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-check mb-3">{{ form.enabled }} <label class="form-check-label">Напоминания включены</label></div>
+      <div class="mb-3">
+        <label class="form-label">Напоминать за N дней до дедлайна</label>
+        {{ form.days_before }}
+      </div>
+      <div class="form-check mb-2">{{ form.notify_overdue }} <label class="form-check-label">Уведомлять о просрочке</label></div>
+      <div class="form-check mb-2">{{ form.notify_deadline }} <label class="form-check-label">Уведомлять о приближающемся дедлайне</label></div>
+      <div class="form-check mb-3">{{ form.notify_status_change }} <label class="form-check-label">Уведомлять о смене статуса/комментариях</label></div>
+      {% if user.role.name == 'admin' or user.is_superuser %}
+      <button class="btn btn-primary">Сохранить</button>
+      {% else %}
+      <div class="alert alert-info mb-0">Изменять настройки может только администратор.</div>
+      {% endif %}
+    </form>
+  </div>
+</div>
+{% endblock %}

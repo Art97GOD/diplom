@@ -1,0 +1,46 @@
+{% extends "core/base.html" %}
+{% block title %}Профиль{% endblock %}
+{% block content %}
+<h3 class="mb-3">Профиль</h3>
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card card-stat">
+      <div class="card-header bg-white"><strong>Личные данные</strong></div>
+      <div class="card-body">
+        <form method="post">
+          {% csrf_token %}
+          <div class="mb-3"><label class="form-label">Логин</label><input class="form-control" value="{{ user.username }}" disabled></div>
+          <div class="mb-3"><label class="form-label">Роль</label><input class="form-control" value="{{ user.role.title|default:'—' }}" disabled></div>
+          <div class="mb-3"><label class="form-label">Группа</label><input class="form-control" value="{{ user.group.name|default:'—' }}" disabled></div>
+          <div class="mb-3"><label class="form-label">ФИО</label><input class="form-control" name="full_name" value="{{ user.full_name }}"></div>
+          <div class="mb-3"><label class="form-label">Email</label><input class="form-control" name="email" value="{{ user.email }}"></div>
+          <button class="btn btn-primary">Сохранить</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card card-stat">
+      <div class="card-header bg-white"><strong>Смена пароля</strong></div>
+      <div class="card-body">
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="change_password" value="1">
+          {% for field in pw_form %}
+            <div class="mb-3">
+              <label class="form-label">{{ field.label }}</label>
+              {{ field }}
+              {% if field.errors %}<div class="text-danger small">{{ field.errors }}</div>{% endif %}
+              {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+            </div>
+          {% endfor %}
+          <button class="btn btn-outline-primary">Изменить пароль</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('input[type="password"]').forEach(el=>el.classList.add('form-control'));
+</script>
+{% endblock %}

@@ -1,0 +1,40 @@
+{% extends "core/base.html" %}
+{% block title %}Журнал действий{% endblock %}
+{% block content %}
+<h3 class="mb-3">Журнал действий</h3>
+
+<form class="row g-2 mb-3" method="get">
+  <div class="col-md-4"><input class="form-control" name="q" value="{{ q }}" placeholder="Поиск (тема, пользователь, детали)"></div>
+  <div class="col-md-3">
+    <select class="form-select" name="action">
+      <option value="">Все действия</option>
+      {% for a in actions %}<option value="{{ a }}" {% if action_filter == a %}selected{% endif %}>{{ a }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-md-3"><input class="form-control" name="entity" value="{{ entity_filter }}" placeholder="Сущность (Topic, WorkStage...)"></div>
+  <div class="col-auto"><button class="btn btn-outline-secondary">Фильтр</button></div>
+  <div class="col-auto"><a class="btn btn-outline-light border" href="{% url 'activity_log' %}">Сброс</a></div>
+</form>
+
+<div class="card card-stat">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0">
+      <thead class="table-light"><tr><th>Время</th><th>Пользователь</th><th>Действие</th><th>Сущность</th><th>Тема</th><th>Детали</th></tr></thead>
+      <tbody>
+      {% for l in logs %}
+        <tr>
+          <td class="text-nowrap">{{ l.created_at|date:"d.m.Y H:i" }}</td>
+          <td>{{ l.user.full_name|default:l.user.username|default:"—" }}</td>
+          <td><span class="badge bg-secondary">{{ l.action }}</span></td>
+          <td>{{ l.entity }}{% if l.entity_id %} #{{ l.entity_id }}{% endif %}</td>
+          <td>{% if l.topic %}<a href="{% url 'topic_detail' l.topic_id %}">{{ l.topic.title|truncatechars:45 }}</a>{% else %}—{% endif %}</td>
+          <td class="small">{{ l.details|default:"" }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6" class="text-muted p-3">Записей нет.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

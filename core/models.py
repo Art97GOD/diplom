@@ -106,7 +106,7 @@ class Topic(models.Model):
 
     @property
     def progress_percent(self):
-        stages = self.stages.all()
+        stages = list(self.stages.all())
         if not stages:
             return 0
         return round(sum(s.progress_percent for s in stages) / len(stages))
@@ -114,6 +114,10 @@ class Topic(models.Model):
     def overdue_count(self):
         today = timezone.localdate()
         return self.stages.filter(fact_date__isnull=True, plan_date__lt=today).count()
+
+    def upcoming_count(self, days=7):
+        today = timezone.localdate()
+        return self.stages.filter(fact_date__isnull=True, plan_date__gte=today, plan_date__lte=today + timedelta(days=days)).count()
 
 
 class Stage(models.Model):
@@ -183,6 +187,10 @@ class WorkStage(models.Model):
         return self.fact_date is None and self.plan_date < timezone.localdate()
 
     @property
+    def days_left(self):
+        return (self.plan_date - timezone.localdate()).days
+
+    @property
     def computed_status_code(self):
         if self.fact_date or self.progress_percent >= 100:
             return StageStatus.DONE
@@ -209,11 +217,19 @@ class StageComment(models.Model):
 
 
 class Material(models.Model):
+    class ReviewStatus(models.TextChoices):
+        SUBMITTED = "submitted", "Отправлено"
+        ACCEPTED = "accepted", "Принято"
+        REWORK = "rework", "На доработку"
+
     work_stage = models.ForeignKey(WorkStage, on_delete=models.CASCADE, verbose_name="Этап", related_name="materials")
     title = models.CharField("Название", max_length=255)
     file = models.FileField("Файл", upload_to="materials/%Y/%m/", blank=True, null=True)
     url = models.URLField("Ссылка", blank=True)
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, verbose_name="Загрузил")
+    review_status = models.CharField("Статус проверки", max_length=20, choices=ReviewStatus.choices, default=ReviewStatus.SUBMITTED)
+    review_note = models.TextField("Комментарий проверки", blank=True)
+    version = models.PositiveSmallIntegerField("Версия", default=1)
     created_at = models.DateTimeField("Загружено", auto_now_add=True)
 
     class Meta:
@@ -222,13 +238,20 @@ class Material(models.Model):
         ordering = ["-created_at"]
 
     def __str__(self):
-        return self.title
+        return f"{self.title} (v{self.version})"
 
 
 class Notification(models.Model):
+    class Category(models.TextChoices):
+        DEADLINE = "deadline", "Дедлайн"
+        OVERDUE = "overdue", "Просрочка"
+        STATUS = "status", "Статус"
+        SYSTEM = "system", "Система"
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, verbose_name="Пользователь", related_name="notifications")
     text = models.TextField("Текст")
     link = models.CharField("Ссылка", max_length=255, blank=True)
+    category = models.CharField("Категория", max_length=20, choices=Category.choices, default=Category.SYSTEM)
     is_read = models.BooleanField("Прочитано", default=False)
     created_at = models.DateTimeField("Создано", auto_now_add=True)
 
@@ -246,6 +269,7 @@ class ActivityLog(models.Model):
     action = models.CharField("Действие", max_length=100)
     entity = models.CharField("Сущность", max_length=100)
     entity_id = models.PositiveIntegerField("ID сущности", null=True, blank=True)
+    topic = models.ForeignKey(Topic, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Тема ВКР", related_name="logs")
     details = models.TextField("Детали", blank=True)
     created_at = models.DateTimeField("Время", auto_now_add=True)
 
@@ -256,3 +280,54 @@ class ActivityLog(models.Model):
 
     def __str__(self):
         return f"{self.created_at:%d.%m.%Y %H:%M} {self.action}"
+
+
+class Milestone(models.Model):
+    class Kind(models.TextChoices):
+        PREDEFENSE = "predefense", "Предзащита"
+        NORMOCONTROL = "normocontrol", "Нормоконтроль"
+        DEFENSE = "defense", "Защита"
+        OTHER = "other", "Другое"
+
+    class Status(models.TextChoices):
+        PLANNED = "planned", "Запланировано"
+        PASSED = "passed", "Пройдено"
+        FAILED = "failed", "Не пройдено"
+
+    topic = models.ForeignKey(Topic, on_delete=models.CASCADE, verbose_name="Тема ВКР", related_name="milestones")
+    kind = models.CharField("Тип", max_length=30, choices=Kind.choices, default=Kind.OTHER)
+    name = models.CharField("Название", max_length=255)
+    date = models.DateField("Дата", null=True, blank=True)
+    status = models.CharField("Статус", max_length=20, choices=Status.choices, default=Status.PLANNED)
+    result = models.CharField("Результат/оценка", max_length=255, blank=True)
+    comment = models.TextField("Комментарий", blank=True)
+    created_at = models.DateTimeField("Создано", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Контрольное мероприятие"
+        verbose_name_plural = "Контрольные мероприятия"
+        ordering = ["date", "id"]
+
+    def __str__(self):
+        return f"{self.topic}: {self.name}"
+
+
+class ReminderSetting(models.Model):
+    """Глобальные настройки напоминаний (одна запись)."""
+    days_before = models.PositiveSmallIntegerField("Напоминать за N дней", default=3)
+    notify_overdue = models.BooleanField("Уведомлять о просрочке", default=True)
+    notify_deadline = models.BooleanField("Уведомлять о приближающемся дедлайне", default=True)
+    notify_status_change = models.BooleanField("Уведомлять о смене статуса", default=True)
+    enabled = models.BooleanField("Включено", default=True)
+
+    class Meta:
+        verbose_name = "Настройки напоминаний"
+        verbose_name_plural = "Настройки напоминаний"
+
+    def __str__(self):
+        return f"Напоминания (за {self.days_before} дн.)"
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(pk=1, defaults={"days_before": 3})
+        return obj

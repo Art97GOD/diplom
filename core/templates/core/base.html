@@ -8,29 +8,43 @@
   <style>
     body { background:#f6f8fb; }
     .sidebar { min-height: 100vh; background:#1f3a5f; }
-    .sidebar a { color:#dbe7f5; text-decoration:none; display:block; padding:.6rem 1rem; border-radius:.4rem; }
+    .sidebar a { color:#dbe7f5; text-decoration:none; display:block; padding:.55rem .9rem; border-radius:.4rem; margin-bottom:.15rem; }
     .sidebar a:hover, .sidebar a.active { background:#2d4f7c; color:#fff; }
     .card-stat { border:0; box-shadow:0 1px 3px rgba(0,0,0,.08); }
     .badge-status { font-size:.85em; }
     .table td, .table th { vertical-align: middle; }
+    .cal-cell { min-height: 110px; vertical-align: top; width:14.28%; }
+    .cal-day { font-weight:600; font-size:.9rem; }
+    .cal-muted { background:#fafafa; color:#999; }
+    .cal-item { font-size:.72rem; line-height:1.2; margin-top:3px; padding:2px 4px; border-radius:4px; background:#eef5ff; display:block; text-decoration:none; }
+    .cal-item.overdue { background:#fde8e8; color:#b02a37; }
+    .cal-item.done { background:#e8f5ee; color:#146c43; }
+    .cal-item.milestone { background:#fff3cd; color:#8a6d00; }
+    @media print { .sidebar, .no-print { display:none !important; } main { width:100% !important; margin:0 !important; padding:0 !important; } body { background:#fff; } }
   </style>
 </head>
 <body>
 <div class="container-fluid">
   <div class="row">
     {% if user.is_authenticated %}
-    <nav class="col-md-2 d-none d-md-block sidebar p-3">
-      <h5 class="text-white mb-4">ВКР Трекер</h5>
+    <nav class="col-md-2 d-none d-md-block sidebar p-3 no-print">
+      <h5 class="text-white mb-3">ВКР Трекер</h5>
       <div class="text-light small mb-3">
         {{ user.full_name|default:user.username }}<br>
         <span class="text-secondary">{{ user.role.title|default:"Пользователь" }}</span>
       </div>
       <a href="{% url 'dashboard' %}" class="{% if request.path == '/' %}active{% endif %}">Дашборд</a>
       {% if user.role.name == 'supervisor' or user.role.name == 'admin' or user.is_superuser %}
-      <a href="{% url 'topic_list' %}">Темы ВКР</a>
-      <a href="{% url 'topic_create' %}">Создать тему</a>
+      <a href="{% url 'topic_list' %}" class="{% if '/topics/' in request.path and '/control' not in request.path %}active{% endif %}">Темы ВКР</a>
+      <a href="{% url 'calendar' %}" class="{% if '/calendar' in request.path %}active{% endif %}">Календарь</a>
+      <a href="{% url 'control_center' %}" class="{% if '/control' in request.path %}active{% endif %}">Контроль сроков</a>
+      <a href="{% url 'reports' %}" class="{% if '/reports' in request.path %}active{% endif %}">Отчёты</a>
+      <a href="{% url 'activity_log' %}" class="{% if '/activity' in request.path %}active{% endif %}">Журнал действий</a>
+      <a href="{% url 'reminder_settings' %}" class="{% if '/settings/' in request.path %}active{% endif %}">Настройки</a>
+      <a href="{% url 'topic_create' %}">+ Создать тему</a>
       {% endif %}
-      <a href="{% url 'notifications' %}">Уведомления</a>
+      <a href="{% url 'notifications' %}" class="{% if '/notifications' in request.path %}active{% endif %}">Уведомления</a>
+      <a href="{% url 'profile' %}" class="{% if '/profile' in request.path %}active{% endif %}">Профиль</a>
       {% if user.is_staff %}<a href="/admin/">Админ-панель</a>{% endif %}
       <hr class="text-secondary">
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}
@@ -41,19 +55,24 @@
 
     <main class="{% if user.is_authenticated %}col-md-10 ms-sm-auto{% else %}col-12{% endif %} p-4">
       {% if user.is_authenticated %}
-      <div class="d-md-none mb-3 d-flex gap-2 flex-wrap">
+      <div class="d-md-none mb-3 d-flex gap-2 flex-wrap no-print">
         <a class="btn btn-outline-primary btn-sm" href="{% url 'dashboard' %}">Дашборд</a>
         {% if user.role.name == 'supervisor' or user.role.name == 'admin' or user.is_superuser %}
         <a class="btn btn-outline-primary btn-sm" href="{% url 'topic_list' %}">Темы</a>
+        <a class="btn btn-outline-primary btn-sm" href="{% url 'calendar' %}">Календарь</a>
+        <a class="btn btn-outline-primary btn-sm" href="{% url 'control_center' %}">Контроль</a>
+        <a class="btn btn-outline-primary btn-sm" href="{% url 'reports' %}">Отчёты</a>
+        <a class="btn btn-outline-primary btn-sm" href="{% url 'activity_log' %}">Журнал</a>
         {% endif %}
         <a class="btn btn-outline-secondary btn-sm" href="{% url 'notifications' %}">Уведомления</a>
+        <a class="btn btn-outline-secondary btn-sm" href="{% url 'profile' %}">Профиль</a>
         <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn btn-outline-dark btn-sm">Выйти</button></form>
       </div>
       {% endif %}
 
       {% if messages %}
         {% for message in messages %}
-          <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show" role="alert">
+          <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show no-print" role="alert">
             {{ message }}
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
           </div>

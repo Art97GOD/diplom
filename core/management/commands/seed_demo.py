@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from core.models import Group, Role, Stage, StageStatus, Topic, User
+from core.models import Group, Milestone, ReminderSetting, Role, Stage, StageStatus, Topic, User
 from core.views import ensure_stage_plan
 
 
@@ -93,6 +93,13 @@ class Command(BaseCommand):
             },
         )
         ensure_stage_plan(topic)
+        ReminderSetting.get_solo()
+
+        # demo milestones
+        if not topic.milestones.exists():
+            base = topic.approved_date or timezone.localdate()
+            for kind,name,days in [(Milestone.Kind.NORMOCONTROL,"Нормоконтроль",40),(Milestone.Kind.PREDEFENSE,"Предзащита",55),(Milestone.Kind.DEFENSE,"Защита ВКР",70)]:
+                Milestone.objects.get_or_create(topic=topic, kind=kind, defaults={"name":name, "date": base+timedelta(days=days), "status": Milestone.Status.PLANNED})
 
         self.stdout.write(self.style.SUCCESS("Демо-данные созданы."))
         self.stdout.write("Логины/пароли: admin/admin12345, supervisor/supervisor12345, student/student12345")

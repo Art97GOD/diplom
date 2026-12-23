@@ -5,7 +5,9 @@ from .models import (
     ActivityLog,
     Group,
     Material,
+    Milestone,
     Notification,
+    ReminderSetting,
     Role,
     Stage,
     StageComment,
@@ -30,10 +32,10 @@ class GroupAdmin(admin.ModelAdmin):
 @admin.register(User)
 class UserAdmin(DjangoUserAdmin):
     fieldsets = DjangoUserAdmin.fieldsets + (
-        ("Профиль", {"fields": ("full_name", "role", "group")}),
+        ("Профиль", {"fields": ("full_name", "role", "group", "onboarding_completed")}),
     )
     add_fieldsets = DjangoUserAdmin.add_fieldsets + (
-        ("Профиль", {"fields": ("full_name", "role", "group")}),
+        ("Профиль", {"fields": ("full_name", "role", "group", "onboarding_completed")}),
     )
     list_display = ("username", "full_name", "role", "group", "is_staff", "is_active")
     list_filter = ("role", "group", "is_staff", "is_active")
@@ -45,12 +47,17 @@ class WorkStageInline(admin.TabularInline):
     extra = 0
 
 
+class MilestoneInline(admin.TabularInline):
+    model = Milestone
+    extra = 0
+
+
 @admin.register(Topic)
 class TopicAdmin(admin.ModelAdmin):
     list_display = ("title", "student", "supervisor", "approved_date", "status")
     list_filter = ("status", "approved_date")
     search_fields = ("title", "student__full_name", "supervisor__full_name")
-    inlines = [WorkStageInline]
+    inlines = [WorkStageInline, MilestoneInline]
 
 
 @admin.register(Stage)
@@ -78,16 +85,28 @@ class StageCommentAdmin(admin.ModelAdmin):
 
 @admin.register(Material)
 class MaterialAdmin(admin.ModelAdmin):
-    list_display = ("title", "work_stage", "uploaded_by", "created_at")
+    list_display = ("title", "work_stage", "uploaded_by", "review_status", "version", "created_at")
+    list_filter = ("review_status",)
 
 
 @admin.register(Notification)
 class NotificationAdmin(admin.ModelAdmin):
-    list_display = ("user", "text", "is_read", "created_at")
-    list_filter = ("is_read",)
+    list_display = ("user", "text", "category", "is_read", "created_at")
+    list_filter = ("is_read", "category")
 
 
 @admin.register(ActivityLog)
 class ActivityLogAdmin(admin.ModelAdmin):
-    list_display = ("created_at", "user", "action", "entity", "entity_id")
+    list_display = ("created_at", "user", "action", "entity", "entity_id", "topic")
     list_filter = ("action", "entity")
+
+
+@admin.register(Milestone)
+class MilestoneAdmin(admin.ModelAdmin):
+    list_display = ("topic", "kind", "name", "date", "status")
+    list_filter = ("kind", "status")
+
+
+@admin.register(ReminderSetting)
+class ReminderSettingAdmin(admin.ModelAdmin):
+    list_display = ("enabled", "days_before", "notify_overdue", "notify_deadline", "notify_status_change")

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Отчёт по ВКР</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; color:#111; }
+    h1,h2,h3 { margin: 0 0 8px 0; }
+    .meta { color:#555; margin-bottom: 18px; }
+    table { width:100%; border-collapse: collapse; margin: 10px 0 24px; font-size: 13px; }
+    th, td { border:1px solid #999; padding:6px 8px; vertical-align: top; }
+    th { background:#f0f0f0; }
+    .overdue { background:#ffe5e5; }
+    .done { background:#eef9f1; }
+    .no-print { margin-bottom: 16px; }
+    @media print { .no-print { display:none; } }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <button onclick="window.print()">Печать / Сохранить как PDF</button>
+    <a href="{% url 'reports' %}">Назад к отчётам</a>
+  </div>
+  <h1>Отчёт по сопровождению ВКР</h1>
+  <div class="meta">Сформировано: {{ today|date:"d.m.Y" }}. Пользователь: {{ generated_by.full_name|default:generated_by.username }}.</div>
+
+  {% for r in rows %}
+    <h2>{{ forloop.counter }}. {{ r.topic.title }}</h2>
+    <div class="meta">
+      Студент: {{ r.topic.student.full_name }}{% if r.topic.student.group %} ({{ r.topic.student.group.name }}){% endif %} ·
+      Руководитель: {{ r.topic.supervisor.full_name }} ·
+      Прогресс: {{ r.progress }}% · Просрочено этапов: {{ r.overdue }}
+    </div>
+    <table>
+      <thead><tr><th>#</th><th>Этап</th><th>План</th><th>Факт</th><th>Прогресс</th><th>Статус</th></tr></thead>
+      <tbody>
+      {% for s in r.stages %}
+        <tr class="{% if s.is_overdue %}overdue{% elif s.status.code == 'done' %}done{% endif %}">
+          <td>{{ s.stage.order_num }}</td>
+          <td>{{ s.stage.name }}</td>
+          <td>{{ s.plan_date|date:"d.m.Y" }}</td>
+          <td>{{ s.fact_date|date:"d.m.Y"|default:"—" }}</td>
+          <td>{{ s.progress_percent }}%</td>
+          <td>{{ s.status.name }}{% if s.is_overdue %} (просрочено){% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% empty %}
+    <p>Нет данных.</p>
+  {% endfor %}
+</body>
+</html>

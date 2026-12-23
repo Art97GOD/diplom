@@ -1,0 +1,61 @@
+{% extends "core/base.html" %}
+{% block title %}Календарь дедлайнов{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3 class="mb-0">Календарь дедлайнов</h3>
+  <div class="d-flex gap-2 align-items-center">
+    <a class="btn btn-outline-secondary btn-sm" href="?month={{ prev_month|date:'Y-m' }}">&larr; {{ prev_month|date:"m.Y" }}</a>
+    <span class="fw-semibold">{{ base|date:"F Y" }}</span>
+    <a class="btn btn-outline-secondary btn-sm" href="?month={{ next_month|date:'Y-m' }}">{{ next_month|date:"m.Y" }} &rarr;</a>
+  </div>
+</div>
+
+<div class="card card-stat mb-4">
+  <div class="table-responsive">
+    <table class="table table-bordered mb-0">
+      <thead class="table-light">
+        <tr><th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th>Сб</th><th>Вс</th></tr>
+      </thead>
+      <tbody>
+      {% for week in weeks %}
+        <tr>
+        {% for day in week %}
+          <td class="cal-cell {% if not day.in_month %}cal-muted{% endif %} {% if day.is_today %}table-warning{% endif %}">
+            <div class="cal-day">{{ day.date|date:"j" }}</div>
+            {% for m in day.milestones %}
+              <a class="cal-item milestone" href="{% url 'topic_detail' m.topic_id %}" title="{{ m.topic.title }}">★ {{ m.name|truncatechars:22 }}</a>
+            {% endfor %}
+            {% for s in day.stages|slice:":4" %}
+              <a class="cal-item {% if s.is_overdue %}overdue{% elif s.status.code == 'done' %}done{% endif %}" href="{% url 'topic_detail' s.topic_id %}" title="{{ s.topic.title }}">
+                {{ s.stage.name|truncatechars:24 }}
+              </a>
+            {% endfor %}
+            {% if day.stages|length > 4 %}<div class="small text-muted mt-1">+ ещё {{ day.stages|length|add:"-4" }}</div>{% endif %}
+          </td>
+        {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card card-stat"><div class="card-header bg-white"><strong>Просроченные этапы</strong></div>
+      <div class="table-responsive"><table class="table mb-0 table-sm"><thead class="table-light"><tr><th>Дата</th><th>Тема</th><th>Этап</th><th>Студент</th></tr></thead><tbody>
+      {% for s in overdue %}<tr class="table-danger"><td>{{ s.plan_date|date:"d.m.Y" }}</td><td><a href="{% url 'topic_detail' s.topic_id %}">{{ s.topic.title|truncatechars:40 }}</a></td><td>{{ s.stage.name|truncatechars:30 }}</td><td>{{ s.topic.student.full_name }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="text-muted p-3">Просрочек нет.</td></tr>{% endfor %}
+      </tbody></table></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card card-stat"><div class="card-header bg-white"><strong>Ближайшие дедлайны</strong></div>
+      <div class="table-responsive"><table class="table mb-0 table-sm"><thead class="table-light"><tr><th>Дата</th><th>Тема</th><th>Этап</th><th>Студент</th></tr></thead><tbody>
+      {% for s in upcoming %}<tr><td>{{ s.plan_date|date:"d.m.Y" }}</td><td><a href="{% url 'topic_detail' s.topic_id %}">{{ s.topic.title|truncatechars:40 }}</a></td><td>{{ s.stage.name|truncatechars:30 }}</td><td>{{ s.topic.student.full_name }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="text-muted p-3">Ближайших дедлайнов нет.</td></tr>{% endfor %}
+      </tbody></table></div>
+    </div>
+  </div>
+</div>
+{% endblock %}

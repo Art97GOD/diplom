@@ -1,0 +1,48 @@
+{% extends "core/base.html" %}
+{% block title %}Контроль сроков{% endblock %}
+{% block content %}
+<h3 class="mb-3">Центр контроля сроков</h3>
+
+<div class="row g-3 mb-3">
+  <div class="col-md-3"><a class="text-decoration-none" href="?filter=all"><div class="card card-stat {% if filter == 'all' %}border border-primary{% endif %}"><div class="card-body"><div class="text-muted small">Все этапы</div><div class="fs-4 fw-bold">{{ counts.all }}</div></div></div></a></div>
+  <div class="col-md-3"><a class="text-decoration-none" href="?filter=overdue"><div class="card card-stat {% if filter == 'overdue' %}border border-danger{% endif %}"><div class="card-body"><div class="text-muted small">Просрочено</div><div class="fs-4 fw-bold text-danger">{{ counts.overdue }}</div></div></div></a></div>
+  <div class="col-md-3"><a class="text-decoration-none" href="?filter=soon"><div class="card card-stat {% if filter == 'soon' %}border border-warning{% endif %}"><div class="card-body"><div class="text-muted small">Дедлайн на 7 дней</div><div class="fs-4 fw-bold text-warning">{{ counts.soon }}</div></div></div></a></div>
+  <div class="col-md-3"><a class="text-decoration-none" href="?filter=review"><div class="card card-stat {% if filter == 'review' %}border border-info{% endif %}"><div class="card-body"><div class="text-muted small">На проверке</div><div class="fs-4 fw-bold text-primary">{{ counts.review }}</div></div></div></a></div>
+</div>
+
+<form class="row g-2 mb-3" method="get">
+  <input type="hidden" name="filter" value="{{ filter }}">
+  <div class="col-md-4"><input class="form-control" name="q" value="{{ q }}" placeholder="Поиск: тема, студент, этап"></div>
+  <div class="col-md-3">
+    <select class="form-select" name="group">
+      <option value="">Все группы</option>
+      {% for g in groups %}<option value="{{ g.id }}" {% if group_filter == g.id|stringformat:'s' %}selected{% endif %}>{{ g.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-outline-secondary">Применить</button></div>
+  <div class="col-auto"><a class="btn btn-outline-light border" href="{% url 'control_center' %}">Сброс</a></div>
+</form>
+
+<div class="card card-stat">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0 align-middle">
+      <thead class="table-light"><tr><th>Плановая дата</th><th>Тема / студент</th><th>Этап</th><th>Прогресс</th><th>Статус</th><th>Дней</th><th></th></tr></thead>
+      <tbody>
+      {% for s in stages %}
+        <tr class="{% if s.is_overdue %}table-danger{% elif s.status.code == 'done' %}table-success{% elif s.status.code == 'review' %}table-info{% endif %}">
+          <td class="text-nowrap">{{ s.plan_date|date:"d.m.Y" }}</td>
+          <td><div>{{ s.topic.title|truncatechars:55 }}</div><div class="small text-muted">{{ s.topic.student.full_name }}{% if s.topic.student.group %} ({{ s.topic.student.group.name }}){% endif %}</div></td>
+          <td>{{ s.stage.name }}</td>
+          <td style="min-width:120px"><div class="progress" style="height:16px"><div class="progress-bar" style="width:{{ s.progress_percent }}%">{{ s.progress_percent }}%</div></div></td>
+          <td><span class="badge" style="background:{{ s.status.color }}">{{ s.status.name }}</span></td>
+          <td>{% if s.fact_date %}<span class="text-success">сдано</span>{% elif s.is_overdue %}<span class="text-danger fw-semibold">{{ s.days_left }}</span>{% else %}<span class="text-muted">{{ s.days_left }}</span>{% endif %}</td>
+          <td class="text-nowrap"><a class="btn btn-sm btn-outline-primary" href="{% url 'workstage_edit' s.pk %}">Открыть</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7" class="text-muted p-3">Записей не найдено.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

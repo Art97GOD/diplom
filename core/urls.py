@@ -13,9 +13,26 @@ urlpatterns = [
     path("topics/create/", views.TopicCreateView.as_view(), name="topic_create"),
     path("topics/<int:pk>/", views.TopicDetailView.as_view(), name="topic_detail"),
     path("topics/<int:pk>/edit/", views.TopicUpdateView.as_view(), name="topic_edit"),
+    path("topics/<int:topic_pk>/milestones/add/", views.milestone_create, name="milestone_create"),
+    path("topics/<int:topic_pk>/bulk-shift/", views.bulk_shift_stages, name="bulk_shift_stages"),
+    path("topics/<int:topic_pk>/add-stage/", views.stage_add_to_topic, name="stage_add_to_topic"),
 
     path("stages/<int:pk>/edit/", views.work_stage_edit, name="workstage_edit"),
+    path("stages/<int:pk>/delete/", views.workstage_delete, name="workstage_delete"),
+    path("materials/<int:pk>/review/", views.material_review, name="material_review"),
+    path("milestones/<int:pk>/edit/", views.milestone_update, name="milestone_update"),
+    path("milestones/<int:pk>/delete/", views.milestone_delete, name="milestone_delete"),
+
+    path("calendar/", views.calendar_view, name="calendar"),
+    path("control/", views.control_center, name="control_center"),
+    path("reports/", views.reports_view, name="reports"),
+    path("reports/export/xlsx/", views.export_topics_xlsx, name="export_xlsx"),
+    path("reports/export/print/", views.export_report_pdf, name="report_print"),
 
     path("notifications/", views.notifications_list, name="notifications"),
     path("notifications/read/", views.notifications_mark_read, name="notifications_read"),
+    path("notifications/generate/", views.notifications_generate, name="notifications_generate"),
+    path("settings/reminders/", views.reminder_settings_view, name="reminder_settings"),
+    path("activity/", views.activity_log_view, name="activity_log"),
+    path("profile/", views.profile_view, name="profile"),
 ]
