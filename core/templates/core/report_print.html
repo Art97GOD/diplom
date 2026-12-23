@@ -27,9 +27,9 @@
   {% for r in rows %}
     <h2>{{ forloop.counter }}. {{ r.topic.title }}</h2>
     <div class="meta">
-      Студент: {{ r.topic.student.full_name }}{% if r.topic.student.group %} ({{ r.topic.student.group.name }}){% endif %} |
-      Руководитель: {{ r.topic.supervisor.full_name }} |
-      Прогресс: {{ r.progress }}% - Просрочено этапов: {{ r.overdue }}
+      Студент: {{ r.topic.student.full_name }}{% if r.topic.student.group %} ({{ r.topic.student.group.name }}){% endif %} ·
+      Руководитель: {{ r.topic.supervisor.full_name }} ·
+      Прогресс: {{ r.progress }}% · Просрочено этапов: {{ r.overdue }}
     </div>
     <table>
       <thead><tr><th>#</th><th>Этап</th><th>План</th><th>Факт</th><th>Прогресс</th><th>Статус</th></tr></thead>
@@ -39,7 +39,7 @@
           <td>{{ s.stage.order_num }}</td>
           <td>{{ s.stage.name }}</td>
           <td>{{ s.plan_date|date:"d.m.Y" }}</td>
-          <td>{{ s.fact_date|date:"d.m.Y"|default:"-" }}</td>
+          <td>{{ s.fact_date|date:"d.m.Y"|default:"—" }}</td>
           <td>{{ s.progress_percent }}%</td>
           <td>{{ s.status.name }}{% if s.is_overdue %} (просрочено){% endif %}</td>
         </tr>

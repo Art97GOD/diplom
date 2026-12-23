@@ -23,7 +23,7 @@
           <td class="cal-cell {% if not day.in_month %}cal-muted{% endif %} {% if day.is_today %}table-warning{% endif %}">
             <div class="cal-day">{{ day.date|date:"j" }}</div>
             {% for m in day.milestones %}
-              <a class="cal-item milestone" href="{% url 'topic_detail' m.topic_id %}" title="{{ m.topic.title }}">Веха: {{ m.name|truncatechars:22 }}</a>
+              <a class="cal-item milestone" href="{% url 'topic_detail' m.topic_id %}" title="{{ m.topic.title }}">★ {{ m.name|truncatechars:22 }}</a>
             {% endfor %}
             {% for s in day.stages|slice:":4" %}
               <a class="cal-item {% if s.is_overdue %}overdue{% elif s.status.code == 'done' %}done{% endif %}" href="{% url 'topic_detail' s.topic_id %}" title="{{ s.topic.title }}">

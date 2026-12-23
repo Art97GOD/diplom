@@ -19,7 +19,7 @@
         <tr>
           <td><a href="{% url 'topic_detail' r.topic.pk %}">{{ r.topic.title|truncatechars:70 }}</a></td>
           <td>{{ r.topic.student.full_name }}</td>
-          <td>{{ r.topic.student.group.name|default:"-" }}</td>
+          <td>{{ r.topic.student.group.name|default:"—" }}</td>
           <td>{{ r.topic.supervisor.full_name }}</td>
           <td style="min-width:130px"><div class="progress" style="height:16px"><div class="progress-bar" style="width:{{ r.progress }}%">{{ r.progress }}%</div></div></td>
           <td>{{ r.done }} / {{ r.total }}</td>

@@ -24,10 +24,10 @@
       {% for l in logs %}
         <tr>
           <td class="text-nowrap">{{ l.created_at|date:"d.m.Y H:i" }}</td>
-          <td>{{ l.user.full_name|default:l.user.username|default:"-" }}</td>
+          <td>{{ l.user.full_name|default:l.user.username|default:"—" }}</td>
           <td><span class="badge bg-secondary">{{ l.action }}</span></td>
           <td>{{ l.entity }}{% if l.entity_id %} #{{ l.entity_id }}{% endif %}</td>
-          <td>{% if l.topic %}<a href="{% url 'topic_detail' l.topic_id %}">{{ l.topic.title|truncatechars:45 }}</a>{% else %}-{% endif %}</td>
+          <td>{% if l.topic %}<a href="{% url 'topic_detail' l.topic_id %}">{{ l.topic.title|truncatechars:45 }}</a>{% else %}—{% endif %}</td>
           <td class="small">{{ l.details|default:"" }}</td>
         </tr>
       {% empty %}

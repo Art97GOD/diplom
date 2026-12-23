@@ -61,7 +61,7 @@
       <div class="card-body">
         {% for c in ws.comments.all %}
           <div class="mb-3 pb-2 border-bottom">
-            <div class="small text-muted">{{ c.created_at|date:"d.m.Y H:i" }} - {{ c.author.full_name|default:c.author.username }}</div>
+            <div class="small text-muted">{{ c.created_at|date:"d.m.Y H:i" }} — {{ c.author.full_name|default:c.author.username }}</div>
             <div>{{ c.text }}</div>
           </div>
         {% empty %}
