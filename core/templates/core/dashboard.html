@@ -1,5 +1,5 @@
 {% extends "core/base.html" %}
-{% block title %}Дашборд — ВКР Трекер{% endblock %}
+{% block title %}Дашборд - ВКР Трекер{% endblock %}
 {% block content %}
 <h3 class="mb-4">Дашборд</h3>
 
@@ -98,7 +98,7 @@
       <div class="card-body">
         {% for m in upcoming_milestones %}
           <div class="mb-2 pb-2 border-bottom small">
-            <div><strong>{{ m.name }}</strong> — {{ m.date|date:"d.m.Y" }}</div>
+            <div><strong>{{ m.name }}</strong> - {{ m.date|date:"d.m.Y" }}</div>
             <div class="text-muted">{{ m.topic.title|truncatechars:55 }}</div>
           </div>
         {% empty %}
@@ -113,8 +113,8 @@
       <div class="card-body">
         {% for l in recent_logs %}
           <div class="mb-2 pb-2 border-bottom small">
-            <div><strong>{{ l.user.full_name|default:l.user.username }}</strong> — {{ l.action }}</div>
-            <div class="text-muted">{{ l.details|default:l.entity|truncatechars:70 }} · {{ l.created_at|date:"d.m.Y H:i" }}</div>
+            <div><strong>{{ l.user.full_name|default:l.user.username }}</strong> - {{ l.action }}</div>
+            <div class="text-muted">{{ l.details|default:l.entity|truncatechars:70 }} - {{ l.created_at|date:"d.m.Y H:i" }}</div>
           </div>
         {% endfor %}
       </div>

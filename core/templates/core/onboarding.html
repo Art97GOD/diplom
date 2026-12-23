@@ -1,5 +1,5 @@
 {% extends "core/base.html" %}
-{% block title %}Обучение — ВКР Трекер{% endblock %}
+{% block title %}Обучение - ВКР Трекер{% endblock %}
 {% block content %}
 <div class="row justify-content-center">
   <div class="col-lg-9">
@@ -8,7 +8,7 @@
         <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
           <div>
             <h3 class="mb-1">Добро пожаловать в систему ВКР</h3>
-            <p class="text-muted mb-0">Короткое обучение для новых пользователей. Займёт 1–2 минуты.</p>
+            <p class="text-muted mb-0">Короткое обучение для новых пользователей. Займёт 1-2 минуты.</p>
           </div>
           <span class="badge text-bg-primary fs-6">
             Роль: {% if role == 'student' %}Студент{% elif role == 'supervisor' %}Руководитель{% elif role == 'admin' %}Администратор{% else %}Пользователь{% endif %}
@@ -16,7 +16,7 @@
         </div>
 
         <div class="alert alert-info">
-          После обучения вы попадёте в личный кабинет. Вернуться к обучению можно будет через пункт меню «Обучение».
+          После обучения вы попадёте в личный кабинет. Вернуться к обучению можно будет через пункт меню "Обучение".
         </div>
 
         <div class="row g-3">
@@ -38,7 +38,7 @@
         <hr class="my-4">
         <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between">
           <div class="small text-muted">
-            Подсказка: если вы студент — начните с дашборда и карточки своей темы. Если руководитель — создайте/откройте тему и проверяйте этапы.
+            Подсказка: если вы студент - начните с дашборда и карточки своей темы. Если руководитель - создайте/откройте тему и проверяйте этапы.
           </div>
           <form method="post" class="ms-auto">
             {% csrf_token %}

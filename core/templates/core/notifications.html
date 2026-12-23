@@ -23,8 +23,8 @@
         <div class="small text-muted">
           {{ n.created_at|date:"d.m.Y H:i" }}
           <span class="badge bg-light text-dark border">{{ n.get_category_display }}</span>
-          {% if n.link %} · <a href="{{ n.link }}">Открыть</a>{% endif %}
-          {% if not n.is_read %} · <span class="badge bg-warning text-dark">новое</span>{% endif %}
+          {% if n.link %} - <a href="{{ n.link }}">Открыть</a>{% endif %}
+          {% if not n.is_read %} - <span class="badge bg-warning text-dark">новое</span>{% endif %}
         </div>
       </div>
     {% empty %}

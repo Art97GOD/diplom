@@ -6,8 +6,8 @@
     <h3 class="mb-1">{{ topic.title }}</h3>
     <div class="text-muted">
       Студент: <strong>{{ topic.student.full_name|default:topic.student.username }}</strong>
-      {% if topic.student.group %} ({{ topic.student.group.name }}){% endif %} ·
-      Руководитель: <strong>{{ topic.supervisor.full_name|default:topic.supervisor.username }}</strong> ·
+      {% if topic.student.group %} ({{ topic.student.group.name }}){% endif %} |
+      Руководитель: <strong>{{ topic.supervisor.full_name|default:topic.supervisor.username }}</strong> |
       Утверждена: {{ topic.approved_date|date:"d.m.Y" }}
     </div>
   </div>
@@ -61,7 +61,7 @@
           <td>{{ s.stage.order_num }}</td>
           <td>{{ s.stage.name }}</td>
           <td>{{ s.plan_date|date:"d.m.Y" }}</td>
-          <td>{{ s.fact_date|date:"d.m.Y"|default:"—" }}</td>
+          <td>{{ s.fact_date|date:"d.m.Y"|default:"-" }}</td>
           <td style="min-width:120px">
             <div class="progress" style="height:16px;"><div class="progress-bar" style="width: {{ s.progress_percent }}%">{{ s.progress_percent }}%</div></div>
           </td>
@@ -72,18 +72,18 @@
           <td class="small">
             {% for m in s.materials.all|slice:":3" %}
               <div class="mb-1">
-                📎 {% if m.url %}<a href="{{ m.url }}" target="_blank">{{ m.title }}</a>{% elif m.file %}<a href="{{ m.file.url }}" target="_blank">{{ m.title }}</a>{% else %}{{ m.title }}{% endif %}
+                Файл: {% if m.url %}<a href="{{ m.url }}" target="_blank">{{ m.title }}</a>{% elif m.file %}<a href="{{ m.file.url }}" target="_blank">{{ m.title }}</a>{% else %}{{ m.title }}{% endif %}
                 <span class="badge {% if m.review_status == 'accepted' %}bg-success{% elif m.review_status == 'rework' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ m.get_review_status_display }}</span>
               </div>
             {% endfor %}
             {% for c in s.comments.all|slice:":2" %}
-              <div class="text-muted">• {{ c.author.full_name|default:c.author.username }}: {{ c.text|truncatechars:70 }}</div>
+              <div class="text-muted">- {{ c.author.full_name|default:c.author.username }}: {{ c.text|truncatechars:70 }}</div>
             {% endfor %}
           </td>
           <td class="text-nowrap no-print">
             <a class="btn btn-sm btn-outline-primary" href="{% url 'workstage_edit' s.pk %}">Обновить</a>
             {% if can_edit %}
-            <form method="post" action="{% url 'workstage_delete' s.pk %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" onclick="return confirm('Удалить этап из плана?')">×</button></form>
+            <form method="post" action="{% url 'workstage_delete' s.pk %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-outline-danger" onclick="return confirm('Удалить этап из плана?')">Удалить</button></form>
             {% endif %}
           </td>
         </tr>
@@ -116,9 +116,9 @@
           {% for m in milestones %}
             <tr>
               <td>{{ m.name }} <div class="small text-muted">{{ m.get_kind_display }}</div></td>
-              <td>{{ m.date|date:"d.m.Y"|default:"—" }}</td>
+              <td>{{ m.date|date:"d.m.Y"|default:"-" }}</td>
               <td><span class="badge {% if m.status == 'passed' %}bg-success{% elif m.status == 'failed' %}bg-danger{% else %}bg-secondary{% endif %}">{{ m.get_status_display }}</span></td>
-              <td class="small">{{ m.result|default:"—" }}{% if m.comment %}<div class="text-muted">{{ m.comment|truncatechars:80 }}</div>{% endif %}</td>
+              <td class="small">{{ m.result|default:"-" }}{% if m.comment %}<div class="text-muted">{{ m.comment|truncatechars:80 }}</div>{% endif %}</td>
               {% if can_edit %}
               <td class="no-print">
                 <details>
@@ -166,7 +166,7 @@
       <div class="card-body" style="max-height: 420px; overflow:auto;">
         {% for l in logs %}
           <div class="mb-2 pb-2 border-bottom small">
-            <div><strong>{{ l.user.full_name|default:l.user.username|default:"Система" }}</strong> — {{ l.action }}</div>
+            <div><strong>{{ l.user.full_name|default:l.user.username|default:"Система" }}</strong> - {{ l.action }}</div>
             <div class="text-muted">{{ l.details|default:l.entity|truncatechars:120 }}</div>
             <div class="text-muted">{{ l.created_at|date:"d.m.Y H:i" }}</div>
           </div>

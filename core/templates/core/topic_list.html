@@ -41,7 +41,7 @@
         <tr>
           <td>{{ t.title }}</td>
           <td>{{ t.student.full_name|default:t.student.username }}</td>
-          <td>{{ t.student.group.name|default:"—" }}</td>
+          <td>{{ t.student.group.name|default:"-" }}</td>
           <td>{{ t.supervisor.full_name|default:t.supervisor.username }}</td>
           <td style="min-width:120px"><div class="progress" style="height:16px"><div class="progress-bar" style="width:{{ t.progress_percent }}%">{{ t.progress_percent }}%</div></div></td>
           <td>{% if t.overdue_count %}<span class="badge bg-danger">{{ t.overdue_count }}</span>{% else %}<span class="text-muted">0</span>{% endif %}</td>
