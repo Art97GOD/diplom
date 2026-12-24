@@ -23,13 +23,24 @@
   <div class="col-auto"><a class="btn btn-outline-light border" href="{% url 'control_center' %}">Сброс</a></div>
 </form>
 
+<form method="post" action="{% url 'control_bulk' %}">
+{% csrf_token %}
 <div class="card card-stat">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <strong>Этапы по фильтру</strong>
+    <div class="d-flex gap-2 no-print">
+      <button class="btn btn-sm btn-success" name="action" value="mark_done" type="submit">Отметить выполненными</button>
+      <button class="btn btn-sm btn-outline-danger" name="action" value="mark_overdue" type="submit">Отметить просроченными</button>
+      <button class="btn btn-sm btn-outline-secondary" name="action" value="shift_7" type="submit">Сдвинуть на 7 дней</button>
+    </div>
+  </div>
   <div class="table-responsive">
     <table class="table table-hover mb-0 align-middle">
-      <thead class="table-light"><tr><th>Плановая дата</th><th>Тема / студент</th><th>Этап</th><th>Прогресс</th><th>Статус</th><th>Дней</th><th></th></tr></thead>
+      <thead class="table-light"><tr><th><input type="checkbox" id="checkAll"></th><th>Плановая дата</th><th>Тема / студент</th><th>Этап</th><th>Прогресс</th><th>Статус</th><th>Дней</th><th></th></tr></thead>
       <tbody>
       {% for s in stages %}
         <tr class="{% if s.is_overdue %}table-danger{% elif s.status.code == 'done' %}table-success{% elif s.status.code == 'review' %}table-info{% endif %}">
+          <td><input type="checkbox" name="stage_ids" value="{{ s.pk }}" class="rowCheck"></td>
           <td class="text-nowrap">{{ s.plan_date|date:"d.m.Y" }}</td>
           <td><div>{{ s.topic.title|truncatechars:55 }}</div><div class="small text-muted">{{ s.topic.student.full_name }}{% if s.topic.student.group %} ({{ s.topic.student.group.name }}){% endif %}</div></td>
           <td>{{ s.stage.name }}</td>
@@ -39,7 +50,37 @@
           <td class="text-nowrap"><a class="btn btn-sm btn-outline-primary" href="{% url 'workstage_edit' s.pk %}">Открыть</a></td>
         </tr>
       {% empty %}
-        <tr><td colspan="7" class="text-muted p-3">Записей не найдено.</td></tr>
+        <tr><td colspan="8" class="text-muted p-3">Записей не найдено.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+</form>
+
+<script>
+document.getElementById('checkAll').addEventListener('change', function() {
+  document.querySelectorAll('.rowCheck').forEach(el => el.checked = this.checked);
+});
+</script>
+
+<div class="card card-stat mt-4">
+  <div class="card-header bg-white"><strong>Сводная таблица: студент x этап</strong></div>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 align-middle">
+      <thead class="table-light">
+        <tr><th>Студент / группа</th>{% for st in matrix_stages %}<th class="small">{{ st.name|truncatechars:18 }}</th>{% endfor %}</tr>
+      </thead>
+      <tbody>
+      {% for row in matrix %}
+        <tr>
+          <td class="text-nowrap small">{{ row.topic.student.full_name }}<div class="text-muted">{{ row.topic.student.group.name|default:"-" }}</div></td>
+          {% for c in row.cells %}
+            <td title="{{ c.name }}: {{ c.progress }}%"><span class="badge" style="background:{{ c.color }}">{{ c.progress }}%</span></td>
+          {% endfor %}
+        </tr>
+      {% empty %}
+        <tr><td colspan="11" class="text-muted p-3">Данных нет.</td></tr>
       {% endfor %}
       </tbody>
     </table>

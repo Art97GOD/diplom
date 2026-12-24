@@ -10,6 +10,7 @@ from .models import (
     ReminderSetting,
     Role,
     Stage,
+    StageChange,
     StageComment,
     StageStatus,
     Topic,
@@ -76,6 +77,12 @@ class WorkStageAdmin(admin.ModelAdmin):
     list_display = ("topic", "stage", "plan_date", "fact_date", "progress_percent", "status")
     list_filter = ("status", "plan_date")
     search_fields = ("topic__title", "stage__name")
+
+
+@admin.register(StageChange)
+class StageChangeAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "work_stage", "user", "field", "old_value", "new_value")
+    list_filter = ("field",)
 
 
 @admin.register(StageComment)

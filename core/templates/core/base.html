@@ -42,6 +42,9 @@
       <a href="{% url 'activity_log' %}" class="{% if '/activity' in request.path %}active{% endif %}">Журнал действий</a>
       <a href="{% url 'reminder_settings' %}" class="{% if '/settings/' in request.path %}active{% endif %}">Настройки</a>
       <a href="{% url 'topic_create' %}">+ Создать тему</a>
+      <a href="{% url 'topic_list' %}?status=pending">Заявки на согласование</a>
+      {% elif user.role.name == 'student' %}
+      <a href="{% url 'topic_propose' %}" class="{% if '/topics/propose' in request.path %}active{% endif %}">Заявка на тему</a>
       {% endif %}
       <a href="{% url 'notifications' %}" class="{% if '/notifications' in request.path %}active{% endif %}">Уведомления</a>
       <a href="{% url 'profile' %}" class="{% if '/profile' in request.path %}active{% endif %}">Профиль</a>

@@ -11,12 +11,15 @@
       Утверждена: {{ topic.approved_date|date:"d.m.Y" }}
     </div>
   </div>
-  {% if can_edit %}
   <div class="d-flex gap-2 no-print">
-    <a class="btn btn-outline-secondary" href="{% url 'topic_edit' topic.pk %}">Редактировать тему</a>
+    {% if can_edit %}<a class="btn btn-outline-secondary" href="{% url 'topic_edit' topic.pk %}">Редактировать тему</a>{% endif %}
+    {% if topic.status == 'pending' and can_edit %}<a class="btn btn-success" href="{% url 'topic_review' topic.pk %}">Согласовать тему</a>{% endif %}
   </div>
-  {% endif %}
 </div>
+
+{% if topic.approval_note %}
+<div class="alert alert-info">Решение по согласованию: {{ topic.approval_note }}</div>
+{% endif %}
 
 <div class="row g-3 mb-4">
   <div class="col-md-4"><div class="card card-stat"><div class="card-body"><div class="text-muted small">Прогресс</div><div class="fs-3 fw-bold">{{ progress }}%</div>

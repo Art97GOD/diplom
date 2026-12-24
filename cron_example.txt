@@ -1,0 +1,6 @@
+# Пример запуска ежедневных напоминаний о сроках ВКР (Linux, cron)
+# Установить: crontab -e  и добавить строку (заменить путь на свой):
+0 9 * * * cd /path/to/vkr_system && python manage.py send_deadline_reminders >> /path/to/reminders.log 2>&1
+
+# В Docker для проверки вручную:
+# docker compose exec web python manage.py send_deadline_reminders

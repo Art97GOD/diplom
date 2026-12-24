@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
@@ -74,6 +76,8 @@ class User(AbstractUser):
 class Topic(models.Model):
     class TopicStatus(models.TextChoices):
         DRAFT = "draft", "Черновик"
+        PENDING = "pending", "На согласовании"
+        REJECTED = "rejected", "Отклонена"
         IN_PROGRESS = "in_progress", "В работе"
         ON_REVIEW = "on_review", "На проверке"
         DONE = "done", "Завершена"
@@ -94,6 +98,8 @@ class Topic(models.Model):
     )
     approved_date = models.DateField("Дата утверждения", default=timezone.localdate)
     status = models.CharField("Статус темы", max_length=20, choices=TopicStatus.choices, default=TopicStatus.IN_PROGRESS)
+    approval_note = models.TextField("Решение по согласованию", blank=True)
+    reviewed_at = models.DateTimeField("Дата решения", null=True, blank=True)
     created_at = models.DateTimeField("Создано", auto_now_add=True)
 
     class Meta:
@@ -199,6 +205,24 @@ class WorkStage(models.Model):
         if self.progress_percent > 0:
             return StageStatus.IN_PROGRESS
         return StageStatus.NOT_STARTED
+
+
+class StageChange(models.Model):
+    """История изменений полей этапа выполнения ВКР."""
+    work_stage = models.ForeignKey(WorkStage, on_delete=models.CASCADE, verbose_name="Этап", related_name="changes")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, verbose_name="Кто изменил")
+    field = models.CharField("Поле", max_length=40)
+    old_value = models.CharField("Было", max_length=120, blank=True)
+    new_value = models.CharField("Стало", max_length=120, blank=True)
+    created_at = models.DateTimeField("Время", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Изменение этапа"
+        verbose_name_plural = "История изменений этапов"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.work_stage}: {self.field} ({self.old_value} -> {self.new_value})"
 
 
 class StageComment(models.Model):

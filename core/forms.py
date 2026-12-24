@@ -147,6 +147,25 @@ class ReminderSettingForm(forms.ModelForm):
         }
 
 
+class TopicProposalForm(forms.ModelForm):
+    """Заявка студента на согласование темы ВКР с руководителем."""
+
+    class Meta:
+        model = Topic
+        fields = ["title", "description", "supervisor", "approved_date"]
+        widgets = {
+            "title": forms.TextInput(attrs={"class": "form-control", "placeholder": "Название темы ВКР"}),
+            "description": forms.Textarea(attrs={"class": "form-control", "rows": 4, "placeholder": "Цель, задачи, ожидаемый результат"}),
+            "supervisor": forms.Select(attrs={"class": "form-select"}),
+            "approved_date": forms.DateInput(attrs={"class": "form-control", "type": "date"}),
+        }
+        labels = {"approved_date": "Планируемая дата начала"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["supervisor"].queryset = User.objects.filter(role__name=Role.SUPERVISOR).order_by("full_name")
+
+
 class BulkShiftForm(forms.Form):
     shift_days = forms.IntegerField(label="Сдвиг (дней)", widget=forms.NumberInput(attrs={"class": "form-control", "placeholder": "например 7 или -3"}))
     only_future = forms.BooleanField(label="Только будущие/текущие этапы", required=False, initial=True, widget=forms.CheckboxInput(attrs={"class": "form-check-input"}))

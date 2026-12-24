@@ -1,0 +1,27 @@
+{% extends "core/base.html" %}
+{% block title %}Согласование темы{% endblock %}
+{% block content %}
+<h3 class="mb-3">Согласование темы ВКР</h3>
+<div class="card card-stat mb-3">
+  <div class="card-body">
+    <h5>{{ topic.title }}</h5>
+    <div class="small text-muted mb-2">Студент: {{ topic.student.full_name }} | Руководитель: {{ topic.supervisor.full_name }} | Дата: {{ topic.approved_date|date:"d.m.Y" }}</div>
+    <p>{{ topic.description|default:"Описание не указано." }}</p>
+    <span class="badge bg-warning text-dark">{{ topic.get_status_display }}</span>
+  </div>
+</div>
+<div class="card card-stat">
+  <div class="card-body">
+    <form method="post">
+      {% csrf_token %}
+      <div class="mb-3">
+        <label class="form-label">Комментарий к решению</label>
+        <textarea class="form-control" name="approval_note" rows="3" placeholder="Замечания или основание отклонения"></textarea>
+      </div>
+      <button class="btn btn-success" name="decision" value="approve" type="submit">Утвердить тему и создать план этапов</button>
+      <button class="btn btn-outline-danger" name="decision" value="reject" type="submit">Отклонить</button>
+      <a class="btn btn-outline-secondary" href="{% url 'topic_list' %}">Назад</a>
+    </form>
+  </div>
+</div>
+{% endblock %}

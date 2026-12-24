@@ -85,6 +85,20 @@
         {% endfor %}
       </div>
     </div>
+
+    <div class="card card-stat mt-3">
+      <div class="card-header bg-white"><strong>История изменений этапа</strong></div>
+      <div class="card-body">
+        {% for ch in changes %}
+          <div class="mb-2 pb-2 border-bottom small">
+            <div class="text-muted">{{ ch.created_at|date:"d.m.Y H:i" }} - {{ ch.user.full_name|default:ch.user.username|default:"Система" }}</div>
+            <div>{{ ch.field }}: {{ ch.old_value|default:"-" }} -> {{ ch.new_value|default:"-" }}</div>
+          </div>
+        {% empty %}
+          <div class="text-muted small">Изменений пока нет.</div>
+        {% endfor %}
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}

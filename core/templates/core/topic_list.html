@@ -49,6 +49,7 @@
           <td class="text-nowrap">
             <a class="btn btn-sm btn-outline-primary" href="{% url 'topic_detail' t.pk %}">Открыть</a>
             <a class="btn btn-sm btn-outline-secondary" href="{% url 'topic_edit' t.pk %}">Изменить</a>
+            {% if t.status == 'pending' %}<a class="btn btn-sm btn-success" href="{% url 'topic_review' t.pk %}">Согласовать</a>{% endif %}
           </td>
         </tr>
       {% empty %}

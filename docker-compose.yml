@@ -1,0 +1,65 @@
+services:
+  # Базовый запуск: SQLite на постоянном томе, http://localhost:8000
+  web:
+    build: .
+    container_name: vkr_web
+    ports:
+      - "8000:8000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-docker-insecure-change-me}
+      DEBUG: ${DEBUG:-True}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-*}
+      DB_ENGINE: sqlite
+      DB_NAME: /app/data/db.sqlite3
+      EMAIL_NOTIFY_ENABLED: ${EMAIL_NOTIFY_ENABLED:-False}
+    volumes:
+      - vkr_data:/app/data
+      - vkr_media:/app/media
+    restart: unless-stopped
+
+  # Дополнительный режим с PostgreSQL: docker compose --profile postgres up --build
+  db:
+    image: postgres:16-alpine
+    container_name: vkr_db
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_DB: ${DB_NAME:-vkr_db}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    volumes:
+      - vkr_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-vkr_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  web-postgres:
+    build: .
+    container_name: vkr_web_pg
+    profiles: ["postgres"]
+    ports:
+      - "8001:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-docker-insecure-change-me}
+      DEBUG: ${DEBUG:-True}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-*}
+      DB_ENGINE: postgres
+      DB_NAME: ${DB_NAME:-vkr_db}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_HOST: db
+      DB_PORT: 5432
+      EMAIL_NOTIFY_ENABLED: ${EMAIL_NOTIFY_ENABLED:-False}
+    volumes:
+      - vkr_media:/app/media
+    restart: unless-stopped
+
+volumes:
+  vkr_data:
+  vkr_media:
+  vkr_pgdata:

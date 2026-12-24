@@ -5,7 +5,8 @@
   <h3 class="mb-0">Отчёты и экспорт</h3>
   <div class="d-flex gap-2">
     <a class="btn btn-success" href="{% url 'export_xlsx' %}">Экспорт в Excel (.xlsx)</a>
-    <a class="btn btn-outline-secondary" href="{% url 'report_print' %}" target="_blank">Печатная версия / PDF</a>
+    <a class="btn btn-danger" href="{% url 'export_pdf' %}">Скачать PDF</a>
+    <a class="btn btn-outline-secondary" href="{% url 'report_print' %}" target="_blank">Печатная версия</a>
   </div>
 </div>
 
@@ -51,4 +52,23 @@
   </div>
 </div>
 {% endif %}
+
+<div class="card card-stat mt-4">
+  <div class="card-header bg-white"><strong>Аналитика прогресса по темам</strong></div>
+  <div class="card-body">
+    {% for r in rows %}
+      <div class="mb-3">
+        <div class="d-flex justify-content-between small mb-1">
+          <span>{{ r.topic.title|truncatechars:80 }}</span>
+          <span class="fw-semibold">{{ r.progress }}% (просрочено: {{ r.overdue }})</span>
+        </div>
+        <div class="progress" style="height:12px">
+          <div class="progress-bar {% if r.overdue %}bg-warning{% elif r.progress >= 100 %}bg-success{% endif %}" style="width:{{ r.progress }}%"></div>
+        </div>
+      </div>
+    {% empty %}
+      <div class="text-muted">Данных нет.</div>
+    {% endfor %}
+  </div>
+</div>
 {% endblock %}

@@ -11,6 +11,8 @@ urlpatterns = [
 
     path("topics/", views.TopicListView.as_view(), name="topic_list"),
     path("topics/create/", views.TopicCreateView.as_view(), name="topic_create"),
+    path("topics/propose/", views.topic_propose, name="topic_propose"),
+    path("topics/<int:pk>/review/", views.topic_review, name="topic_review"),
     path("topics/<int:pk>/", views.TopicDetailView.as_view(), name="topic_detail"),
     path("topics/<int:pk>/edit/", views.TopicUpdateView.as_view(), name="topic_edit"),
     path("topics/<int:topic_pk>/milestones/add/", views.milestone_create, name="milestone_create"),
@@ -24,10 +26,13 @@ urlpatterns = [
     path("milestones/<int:pk>/delete/", views.milestone_delete, name="milestone_delete"),
 
     path("calendar/", views.calendar_view, name="calendar"),
+    path("calendar/export/ics/", views.export_calendar_ics, name="export_ics"),
     path("control/", views.control_center, name="control_center"),
+    path("control/bulk/", views.control_bulk_action, name="control_bulk"),
     path("reports/", views.reports_view, name="reports"),
     path("reports/export/xlsx/", views.export_topics_xlsx, name="export_xlsx"),
     path("reports/export/print/", views.export_report_pdf, name="report_print"),
+    path("reports/export/pdf/", views.export_report_pdf_file, name="export_pdf"),
 
     path("notifications/", views.notifications_list, name="notifications"),
     path("notifications/read/", views.notifications_mark_read, name="notifications_read"),

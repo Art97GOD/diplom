@@ -13,14 +13,17 @@
     .overdue { background:#ffe5e5; }
     .done { background:#eef9f1; }
     .no-print { margin-bottom: 16px; }
+    @page { size: A4; margin: 15mm; }
     @media print { .no-print { display:none; } }
   </style>
 </head>
 <body>
+  {% if not for_pdf %}
   <div class="no-print">
     <button onclick="window.print()">Печать / Сохранить как PDF</button>
     <a href="{% url 'reports' %}">Назад к отчётам</a>
   </div>
+  {% endif %}
   <h1>Отчёт по сопровождению ВКР</h1>
   <div class="meta">Сформировано: {{ today|date:"d.m.Y" }}. Пользователь: {{ generated_by.full_name|default:generated_by.username }}.</div>
 

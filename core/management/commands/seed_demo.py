@@ -3,12 +3,25 @@ from datetime import timedelta
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from core.models import Group, Milestone, ReminderSetting, Role, Stage, StageStatus, Topic, User
+from core.models import (
+    ActivityLog,
+    Group,
+    Material,
+    Milestone,
+    ReminderSetting,
+    Role,
+    Stage,
+    StageComment,
+    StageStatus,
+    Topic,
+    User,
+    WorkStage,
+)
 from core.views import ensure_stage_plan
 
 
 class Command(BaseCommand):
-    help = "Создаёт роли, статусы, шаблон этапов и демо-пользователей"
+    help = "Создаёт роли, статусы, шаблон этапов, демо-данные и историю работы"
 
     def handle(self, *args, **options):
         roles = {}
@@ -47,59 +60,138 @@ class Command(BaseCommand):
         for i, name in enumerate(stage_names, start=1):
             Stage.objects.get_or_create(order_num=i, defaults={"name": name, "default_days": i * 10})
 
-        group, _ = Group.objects.get_or_create(name="9/4-РПО-23/1", defaults={"specialty": "09.02.07 Информационные системы и программирование", "year": 2023})
-
-        admin_user, created = User.objects.get_or_create(
-            username="admin",
-            defaults={"full_name": "Администратор системы", "role": roles[Role.ADMIN], "is_staff": True, "is_superuser": True, "onboarding_completed": True},
+        today = timezone.localdate()
+        group, _ = Group.objects.get_or_create(
+            name="9/4-РПО-23/1",
+            defaults={"specialty": "09.02.07 Информационные системы и программирование", "year": 2023},
         )
-        if created:
-            admin_user.set_password("admin12345")
-            admin_user.save()
-        elif not admin_user.onboarding_completed:
-            admin_user.onboarding_completed = True
-            admin_user.save(update_fields=["onboarding_completed"])
-
-        supervisor, created = User.objects.get_or_create(
-            username="supervisor",
-            defaults={"full_name": "Кириллов Денис Игоревич", "role": roles[Role.SUPERVISOR], "email": "supervisor@example.com", "onboarding_completed": True},
+        group2, _ = Group.objects.get_or_create(
+            name="9/4-РПО-23/2",
+            defaults={"specialty": "09.02.07 Информационные системы и программирование", "year": 2023},
         )
-        if created:
-            supervisor.set_password("supervisor12345")
-            supervisor.save()
-        elif not supervisor.onboarding_completed:
-            supervisor.onboarding_completed = True
-            supervisor.save(update_fields=["onboarding_completed"])
 
-        student, created = User.objects.get_or_create(
-            username="student",
-            defaults={"full_name": "Сепетджян Артур Армемнович", "role": roles[Role.STUDENT], "group": group, "email": "student@example.com", "onboarding_completed": True},
-        )
-        if created:
-            student.set_password("student12345")
-            student.save()
-        elif not student.onboarding_completed:
-            student.onboarding_completed = True
-            student.save(update_fields=["onboarding_completed"])
+        def get_user(username, full_name, role, **extra):
+            user, created = User.objects.get_or_create(
+                username=username,
+                defaults={"full_name": full_name, "role": role, "onboarding_completed": True, **extra},
+            )
+            if created:
+                user.set_password(extra.pop("password", "demo12345"))
+                user.save()
+            elif not user.onboarding_completed:
+                user.onboarding_completed = True
+                user.save(update_fields=["onboarding_completed"])
+            return user
 
-        topic, t_created = Topic.objects.get_or_create(
+        admin_user = get_user("admin", "Администратор системы", roles[Role.ADMIN], is_staff=True, is_superuser=True, password="admin12345")
+        if not admin_user.is_staff or not admin_user.is_superuser:
+            admin_user.is_staff = True
+            admin_user.is_superuser = True
+            admin_user.save(update_fields=["is_staff", "is_superuser"])
+
+        supervisor = get_user("supervisor", "Кириллов Денис Игоревич", roles[Role.SUPERVISOR], email="supervisor@example.com", password="supervisor12345")
+        student = get_user("student", "Сепетджян Артур Армемнович", roles[Role.STUDENT], group=group, email="student@example.com", password="student12345")
+        student2 = get_user("student2", "Иванова Мария Сергеевна", roles[Role.STUDENT], group=group2, email="student2@example.com", password="student12345")
+
+        topic, _ = Topic.objects.get_or_create(
             title="Разработка информационной системы сопровождения выполнения выпускных квалификационных работ с контролем этапов и сроков",
             defaults={
                 "student": student,
                 "supervisor": supervisor,
-                "approved_date": timezone.localdate() - timedelta(days=10),
+                "approved_date": today - timedelta(days=35),
                 "status": Topic.TopicStatus.IN_PROGRESS,
-                "description": "Учебный дипломный проект (MVP).",
+                "description": "Учебный дипломный проект (MVP) с контролем этапов, сроков и уведомлениями.",
             },
         )
-        ensure_stage_plan(topic)
+        topic2, _ = Topic.objects.get_or_create(
+            title="Разработка сервиса учёта посещаемости и успеваемости студентов",
+            defaults={
+                "student": student2,
+                "supervisor": supervisor,
+                "approved_date": today - timedelta(days=20),
+                "status": Topic.TopicStatus.IN_PROGRESS,
+                "description": "Второй демо-проект для показа списков, фильтров и сводной аналитики.",
+            },
+        )
+        for t in (topic, topic2):
+            ensure_stage_plan(t)
         ReminderSetting.get_solo()
 
-        # demo milestones
-        if not topic.milestones.exists():
-            base = topic.approved_date or timezone.localdate()
-            for kind,name,days in [(Milestone.Kind.NORMOCONTROL,"Нормоконтроль",40),(Milestone.Kind.PREDEFENSE,"Предзащита",55),(Milestone.Kind.DEFENSE,"Защита ВКР",70)]:
-                Milestone.objects.get_or_create(topic=topic, kind=kind, defaults={"name":name, "date": base+timedelta(days=days), "status": Milestone.Status.PLANNED})
+        # Разнообразные состояния этапов первой темы (выполнено / в работе / проверка / просрочено)
+        first_stages = list(topic.stages.select_related("stage", "status").order_by("stage__order_num")[:6])
+        status_map = {s.code: s for s in StageStatus.objects.all()}
+        if len(first_stages) >= 6:
+            for ws, done_days in zip(first_stages[:3], [30, 22, 12]):
+                ws.status = status_map[StageStatus.DONE]
+                ws.progress_percent = 100
+                ws.fact_date = today - timedelta(days=done_days)
+                ws.save()
+            first_stages[3].status = status_map[StageStatus.IN_PROGRESS]
+            first_stages[3].progress_percent = 55
+            first_stages[3].plan_date = today + timedelta(days=4)
+            first_stages[3].fact_date = None
+            first_stages[3].save()
+            first_stages[4].status = status_map[StageStatus.REVIEW]
+            first_stages[4].progress_percent = 85
+            first_stages[4].plan_date = today + timedelta(days=7)
+            first_stages[4].fact_date = None
+            first_stages[4].save()
+            first_stages[5].status = status_map[StageStatus.OVERDUE]
+            first_stages[5].progress_percent = 20
+            first_stages[5].plan_date = today - timedelta(days=2)
+            first_stages[5].fact_date = None
+            first_stages[5].save()
+
+        # Демо-комментарии и материалы
+        if not StageComment.objects.exists() and first_stages:
+            ws = first_stages[3]
+            StageComment.objects.create(
+                work_stage=ws, author=supervisor,
+                text="Добавьте сравнение минимум 3 аналогов и таблицу критериев выбора стека.",
+            )
+            StageComment.objects.create(
+                work_stage=ws, author=student,
+                text="Принято, дополню обзор после тестирования прототипа.",
+            )
+            Material.objects.create(
+                work_stage=ws, title="Черновик раздела с обзором аналогов",
+                url="https://disk.example.com/vkr/draft-v1", uploaded_by=student, version=1,
+            )
+            Material.objects.create(
+                work_stage=ws, title="Таблица критериев сравнения",
+                url="https://disk.example.com/vkr/criteria", uploaded_by=student,
+                review_status=Material.ReviewStatus.ACCEPTED, review_note="Принято без замечаний", version=2,
+            )
+            Material.objects.create(
+                work_stage=first_stages[4], title="Проектирование: диаграммы",
+                url="https://disk.example.com/vkr/diagrams", uploaded_by=student,
+                review_status=Material.ReviewStatus.REWORK, review_note="Уточнить связи сущностей", version=1,
+            )
+
+        # Демо-записи журнала действий
+        if not ActivityLog.objects.exists():
+            for user, action, entity, details in [
+                (supervisor, "create", "Topic", f"Утверждена тема: {topic.title}"),
+                (supervisor, "create", "Topic", f"Утверждена тема: {topic2.title}"),
+                (admin_user, "system", "User", "Созданы демо-пользователи и настройки напоминаний"),
+                (student, "update", "WorkStage", "Обновлён прогресс этапа: Введение (100%)"),
+                (supervisor, "review", "Material", "Таблица критериев сравнения: Принято"),
+            ]:
+                ActivityLog.objects.create(user=user, action=action, entity=entity, details=details, topic=topic)
+
+        # Контрольные мероприятия
+        for t, offset in [(topic, 0), (topic2, 10)]:
+            if not t.milestones.exists():
+                base = t.approved_date or today
+                for kind, name, days in [
+                    (Milestone.Kind.NORMOCONTROL, "Нормоконтроль", 50 + offset),
+                    (Milestone.Kind.PREDEFENSE, "Предзащита", 65 + offset),
+                    (Milestone.Kind.DEFENSE, "Защита ВКР", 80 + offset),
+                ]:
+                    Milestone.objects.get_or_create(
+                        topic=t, kind=kind,
+                        defaults={"name": name, "date": base + timedelta(days=days), "status": Milestone.Status.PLANNED},
+                    )
 
         self.stdout.write(self.style.SUCCESS("Демо-данные созданы."))
-        self.stdout.write("Логины/пароли: admin/admin12345, supervisor/supervisor12345, student/student12345")
+        self.stdout.write("Логины/пароли: admin/admin12345, supervisor/supervisor12345, student/student12345, student2/student12345")

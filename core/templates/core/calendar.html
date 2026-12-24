@@ -4,11 +4,40 @@
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h3 class="mb-0">Календарь дедлайнов</h3>
   <div class="d-flex gap-2 align-items-center">
-    <a class="btn btn-outline-secondary btn-sm" href="?month={{ prev_month|date:'Y-m' }}">&larr; {{ prev_month|date:"m.Y" }}</a>
+    <a class="btn btn-outline-secondary btn-sm" href="?month={{ prev_month|date:'Y-m' }}{{ filter_query }}">&larr; {{ prev_month|date:"m.Y" }}</a>
     <span class="fw-semibold">{{ base|date:"F Y" }}</span>
-    <a class="btn btn-outline-secondary btn-sm" href="?month={{ next_month|date:'Y-m' }}">{{ next_month|date:"m.Y" }} &rarr;</a>
+    <a class="btn btn-outline-secondary btn-sm" href="?month={{ next_month|date:'Y-m' }}{{ filter_query }}">{{ next_month|date:"m.Y" }} &rarr;</a>
+    <a class="btn btn-success btn-sm" href="{% url 'export_ics' %}?month={{ base|date:'Y-m' }}{{ filter_query }}">Экспорт .ics</a>
   </div>
 </div>
+
+<form method="get" class="card card-stat mb-3 p-3">
+  <input type="hidden" name="month" value="{{ base|date:'Y-m' }}">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-4">
+      <label class="form-label small mb-1">Группа</label>
+      <select class="form-select form-select-sm" name="group">
+        <option value="">Все группы</option>
+        {% for g in groups %}
+          <option value="{{ g.pk }}" {% if selected_group == g.pk|stringformat:'s' %}selected{% endif %}>{{ g.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4">
+      <label class="form-label small mb-1">Студент</label>
+      <select class="form-select form-select-sm" name="student">
+        <option value="">Все студенты</option>
+        {% for s in students %}
+          <option value="{{ s.pk }}" {% if selected_student == s.pk|stringformat:'s' %}selected{% endif %}>{{ s.full_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4 d-flex gap-2">
+      <button class="btn btn-primary btn-sm" type="submit">Применить</button>
+      <a class="btn btn-outline-secondary btn-sm" href="{% url 'calendar' %}?month={{ base|date:'Y-m' }}">Сбросить</a>
+    </div>
+  </div>
+</form>
 
 <div class="card card-stat mb-4">
   <div class="table-responsive">

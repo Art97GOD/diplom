@@ -1,12 +1,14 @@
 from datetime import timedelta
 from io import BytesIO
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.mail import send_mail
 from django.db.models import Avg, Count, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -21,6 +23,7 @@ from .forms import (
     MilestoneForm,
     RegisterForm,
     ReminderSettingForm,
+    TopicProposalForm,
     StageCommentForm,
     TopicForm,
     WorkStageForm,
@@ -34,6 +37,7 @@ from .models import (
     ReminderSetting,
     Role,
     Stage,
+    StageChange,
     StageComment,
     StageStatus,
     Topic,
@@ -214,6 +218,14 @@ def notify_user(user, text, link="", category=Notification.Category.SYSTEM):
     exists = Notification.objects.filter(user=user, text=text, link=link, created_at__date=today).exists()
     if not exists:
         Notification.objects.create(user=user, text=text, link=link, category=category)
+        if getattr(settings, "EMAIL_NOTIFY_ENABLED", False) and getattr(user, "email", ""):
+            send_mail(
+                subject="ВКР Трекер: уведомление",
+                message=text,
+                from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "vkr-tracker@example.com"),
+                recipient_list=[user.email],
+                fail_silently=True,
+            )
 
 
 def build_notifications_for_user(user, force=False):
@@ -390,6 +402,56 @@ class TopicUpdateView(RoleRequiredMixin, UpdateView):
         return reverse("topic_detail", args=[self.object.pk])
 
 
+@role_required(Role.STUDENT)
+def topic_propose(request):
+    """Студент подаёт заявку на согласование темы ВКР."""
+    if request.method == "POST":
+        form = TopicProposalForm(request.POST)
+        if form.is_valid():
+            topic = form.save(commit=False)
+            topic.student = request.user
+            topic.status = Topic.TopicStatus.PENDING
+            topic.approval_note = ""
+            topic.reviewed_at = None
+            topic.save()
+            log_action(request.user, "propose", "Topic", topic.id, f"Заявка на тему: {topic.title}", topic=topic)
+            notify_user(topic.supervisor, f"Новая заявка на согласование темы: {topic.title}",
+                        reverse("topic_review", args=[topic.pk]), Notification.Category.STATUS)
+            messages.success(request, "Заявка отправлена руководителю на согласование.")
+            return redirect("topic_detail", pk=topic.pk)
+    else:
+        form = TopicProposalForm(initial={"approved_date": timezone.localdate()})
+    return render(request, "core/topic_propose.html", {"form": form})
+
+
+@role_required(Role.SUPERVISOR, Role.ADMIN)
+def topic_review(request, pk):
+    """Руководитель утверждает или отклоняет заявку студента."""
+    topic = get_object_or_404(Topic.objects.select_related("student", "supervisor"), pk=pk)
+    if request.user.is_supervisor() and not request.user.is_admin_role() and topic.supervisor_id != request.user.id:
+        messages.error(request, "Нет прав на согласование этой темы.")
+        return redirect("dashboard")
+    if request.method == "POST":
+        decision = (request.POST.get("decision") or "").strip()
+        note = (request.POST.get("approval_note") or "").strip()
+        if decision in ("approve", "reject"):
+            topic.status = Topic.TopicStatus.IN_PROGRESS if decision == "approve" else Topic.TopicStatus.REJECTED
+            topic.approval_note = note
+            topic.reviewed_at = timezone.now()
+            if decision == "approve":
+                topic.approved_date = timezone.localdate()
+            topic.save()
+            ensure_stage_plan(topic)
+            ensure_default_milestones(topic)
+            log_action(request.user, decision, "Topic", topic.id,
+                       f"Тема {'утверждена' if decision == 'approve' else 'отклонена'}: {topic.title}. {note}", topic=topic)
+            notify_user(topic.student,
+                        f"Тема {'утверждена' if decision == 'approve' else 'отклонена'}: {topic.title}" + (f". {note}" if note else ""),
+                        reverse("topic_detail", args=[topic.pk]), Notification.Category.STATUS)
+            messages.success(request, "Решение по теме сохранено.")
+            return redirect("topic_detail", pk=topic.pk)
+        messages.error(request, "Выберите решение: утвердить или отклонить.")
+    return render(request, "core/topic_review.html", {"topic": topic})
 
 
 class TopicDetailView(LoginRequiredMixin, DetailView):
@@ -413,8 +475,9 @@ class TopicDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         topic = self.object
-        ensure_stage_plan(topic)
-        ensure_default_milestones(topic)
+        if topic.status in (Topic.TopicStatus.IN_PROGRESS, Topic.TopicStatus.ON_REVIEW, Topic.TopicStatus.DONE):
+            ensure_stage_plan(topic)
+            ensure_default_milestones(topic)
         stages = topic.stages.select_related("stage", "status").prefetch_related("comments__author", "materials")
         for ws in stages:
             desired = ws.computed_status_code
@@ -469,6 +532,21 @@ def work_stage_edit(request, pk):
                 details += f", план {old_plan} -> {ws.plan_date}"
             log_action(user, "update", "WorkStage", ws.id, details, topic=topic)
 
+            # детальная история изменений этапа
+            changes = [
+                ("plan_date", old.plan_date, ws.plan_date),
+                ("fact_date", old.fact_date, ws.fact_date),
+                ("progress_percent", old.progress_percent, ws.progress_percent),
+                ("status", old_status, ws.status.code),
+            ]
+            for field, before, after in changes:
+                if before != after:
+                    StageChange.objects.create(
+                        work_stage=ws, user=user, field=field,
+                        old_value="" if before is None else str(before),
+                        new_value="" if after is None else str(after),
+                    )
+
             # опциональный комментарий
             c_text = comment_form.data.get("text", "").strip()
             if c_text:
@@ -498,7 +576,8 @@ def work_stage_edit(request, pk):
                 else:
                     messages.error(request, "Материал не загружен: проверьте файл.")
                     return render(request, "core/workstage_form.html", {
-                        "form": form, "comment_form": comment_form, "material_form": material_form, "ws": ws, "topic": topic,
+                        "form": form, "comment_form": comment_form, "material_form": material_form,
+                        "ws": ws, "topic": topic, "changes": ws.changes.all()[:20],
                     })
 
             messages.success(request, "Этап обновлён.")
@@ -518,6 +597,7 @@ def work_stage_edit(request, pk):
         "material_form": material_form,
         "ws": ws,
         "topic": topic,
+        "changes": ws.changes.all()[:20],
     })
 
 
@@ -572,29 +652,49 @@ def notifications_generate(request):
     return redirect("notifications")
 
 
-@role_required(Role.SUPERVISOR, Role.ADMIN)
-def calendar_view(request):
-    user = request.user
+def _calendar_base_month(request):
     today = timezone.localdate()
     month = request.GET.get("month")
     try:
         if month:
             year, mon = [int(x) for x in month.split("-")]
-            base = today.replace(year=year, month=mon, day=1)
-        else:
-            base = today.replace(day=1)
+            return today.replace(year=year, month=mon, day=1)
     except Exception:
-        base = today.replace(day=1)
-    # month range
+        pass
+    return today.replace(day=1)
+
+
+def _calendar_month_bounds(base):
     if base.month == 12:
         next_month = base.replace(year=base.year + 1, month=1, day=1)
     else:
         next_month = base.replace(month=base.month + 1, day=1)
     prev_month = (base - timedelta(days=1)).replace(day=1)
+    return prev_month, next_month
 
-    topics = Topic.objects.all()
+
+def _calendar_filtered_topics(request):
+    user = request.user
+    topics = Topic.objects.select_related("student", "supervisor", "student__group")
     if user.is_supervisor() and not user.is_admin_role():
         topics = topics.filter(supervisor=user)
+    group_id = request.GET.get("group") or ""
+    student_id = request.GET.get("student") or ""
+    if group_id.isdigit():
+        topics = topics.filter(student__group_id=int(group_id))
+    if student_id.isdigit():
+        topics = topics.filter(student_id=int(student_id))
+    return topics, group_id, student_id
+
+
+@role_required(Role.SUPERVISOR, Role.ADMIN)
+def calendar_view(request):
+    user = request.user
+    today = timezone.localdate()
+    base = _calendar_base_month(request)
+    prev_month, next_month = _calendar_month_bounds(base)
+
+    topics, group_id, student_id = _calendar_filtered_topics(request)
     stages = WorkStage.objects.filter(topic__in=topics).select_related("topic", "stage", "status", "topic__student").order_by("plan_date")
     month_stages = stages.filter(plan_date__gte=base, plan_date__lt=next_month)
     milestones = Milestone.objects.filter(topic__in=topics, date__gte=base, date__lt=next_month).select_related("topic")
@@ -617,6 +717,11 @@ def calendar_view(request):
 
     upcoming = stages.filter(fact_date__isnull=True, plan_date__gte=today).order_by("plan_date")[:30]
     overdue = stages.filter(fact_date__isnull=True, plan_date__lt=today).order_by("plan_date")[:30]
+    filter_query = ""
+    if group_id:
+        filter_query += f"&group={group_id}"
+    if student_id:
+        filter_query += f"&student={student_id}"
     context = {
         "base": base,
         "prev_month": prev_month,
@@ -626,8 +731,60 @@ def calendar_view(request):
         "overdue": overdue,
         "month_stages": month_stages,
         "milestones": milestones,
+        "groups": Group.objects.order_by("name"),
+        "students": User.objects.filter(role__name=Role.STUDENT).order_by("full_name"),
+        "selected_group": group_id,
+        "selected_student": student_id,
+        "filter_query": filter_query,
     }
     return render(request, "core/calendar.html", context)
+
+
+@role_required(Role.SUPERVISOR, Role.ADMIN)
+def export_calendar_ics(request):
+    """Экспорт дедлайнов и контрольных мероприятий месяца в формате iCalendar (.ics)."""
+    base = _calendar_base_month(request)
+    _, next_month = _calendar_month_bounds(base)
+    topics, _, _ = _calendar_filtered_topics(request)
+    stages = WorkStage.objects.filter(topic__in=topics, plan_date__gte=base, plan_date__lt=next_month).select_related("topic", "stage")
+    milestones = Milestone.objects.filter(topic__in=topics, date__gte=base, date__lt=next_month).select_related("topic")
+
+    def esc(value):
+        return str(value).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//VKR Tracker//Calendar//RU",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+    ]
+    for s in stages:
+        lines += [
+            "BEGIN:VEVENT",
+            f"UID:stage-{s.pk}@vkr-tracker",
+            f"DTSTART;VALUE=DATE:{s.plan_date:%Y%m%d}",
+            f"DTEND;VALUE=DATE:{s.plan_date + timedelta(days=1):%Y%m%d}",
+            f"SUMMARY:{esc('Этап: ' + s.stage.name + ' (' + s.topic.student.full_name + ')')}",
+            f"DESCRIPTION:{esc(s.topic.title)}",
+            "END:VEVENT",
+        ]
+    for m in milestones:
+        if not m.date:
+            continue
+        lines += [
+            "BEGIN:VEVENT",
+            f"UID:milestone-{m.pk}@vkr-tracker",
+            f"DTSTART;VALUE=DATE:{m.date:%Y%m%d}",
+            f"DTEND;VALUE=DATE:{m.date + timedelta(days=1):%Y%m%d}",
+            f"SUMMARY:{esc(m.name + ' (' + m.topic.student.full_name + ')')}",
+            f"DESCRIPTION:{esc(m.topic.title)}",
+            "END:VEVENT",
+        ]
+    lines.append("END:VCALENDAR")
+    resp = HttpResponse("\r\n".join(lines) + "\r\n", content_type="text/calendar; charset=utf-8")
+    resp["Content-Disposition"] = 'attachment; filename="vkr_calendar.ics"'
+    return resp
 
 
 @role_required(Role.SUPERVISOR, Role.ADMIN)
@@ -666,6 +823,25 @@ def control_center(request):
         "review": (WorkStage.objects.filter(topic__supervisor=user) if (user.is_supervisor() and not user.is_admin_role()) else WorkStage.objects).filter(status__code=StageStatus.REVIEW).count(),
     }
 
+    # Сводная таблица "студент x этап"
+    topics_qs = Topic.objects.select_related("student", "student__group", "supervisor").order_by("student__full_name")
+    if user.is_supervisor() and not user.is_admin_role():
+        topics_qs = topics_qs.filter(supervisor=user)
+    matrix_stages = list(Stage.objects.order_by("order_num")[:10])
+    matrix = []
+    for t in topics_qs[:25]:
+        by_stage = {ws.stage_id: ws for ws in t.stages.select_related("status")}
+        cells = []
+        for st in matrix_stages:
+            ws = by_stage.get(st.pk)
+            cells.append({
+                "name": st.name,
+                "code": ws.status.code if ws and ws.status else "",
+                "color": ws.status.color if ws and ws.status else "#6c757d",
+                "progress": ws.progress_percent if ws else 0,
+            })
+        matrix.append({"topic": t, "cells": cells})
+
     context = {
         "stages": qs[:300],
         "filter": f,
@@ -674,8 +850,51 @@ def control_center(request):
         "groups": Group.objects.order_by("name"),
         "counts": counts,
         "today": today,
+        "matrix_stages": matrix_stages,
+        "matrix": matrix,
     }
     return render(request, "core/control_center.html", context)
+
+
+@role_required(Role.SUPERVISOR, Role.ADMIN)
+def control_bulk_action(request):
+    """Массовые действия куратора по выбранным этапам (быстрая отметка)."""
+    if request.method != "POST":
+        return redirect("control_center")
+    ids = [int(x) for x in request.POST.getlist("stage_ids") if str(x).isdigit()]
+    action = (request.POST.get("action") or "").strip()
+    qs = WorkStage.objects.filter(pk__in=ids).select_related("topic", "status")
+    user = request.user
+    if user.is_supervisor() and not user.is_admin_role():
+        qs = qs.filter(topic__supervisor=user)
+    today = timezone.localdate()
+    count = 0
+    done_status = StageStatus.objects.filter(code=StageStatus.DONE).first()
+    for ws in qs:
+        if action == "mark_done":
+            ws.fact_date = today
+            ws.progress_percent = 100
+            if done_status:
+                ws.status = done_status
+            ws.save()
+            log_action(user, "bulk_done", "WorkStage", ws.id, f"Этап отмечен выполненным: {ws.stage.name}", topic=ws.topic)
+        elif action == "mark_overdue":
+            ws.plan_date = today - timedelta(days=1)
+            ws.fact_date = None
+            sync_stage_status(ws, save=True)
+            log_action(user, "bulk_overdue", "WorkStage", ws.id, f"Этап отмечен просроченным: {ws.stage.name}", topic=ws.topic)
+        elif action == "shift_7":
+            ws.plan_date = ws.plan_date + timedelta(days=7)
+            sync_stage_status(ws, save=True)
+            log_action(user, "bulk_shift", "WorkStage", ws.id, f"Срок сдвинут на 7 дней: {ws.stage.name}", topic=ws.topic)
+        else:
+            messages.error(request, "Неизвестное действие.")
+            return redirect("control_center")
+        notify_user(ws.topic.student, f"По этапу «{ws.stage.name}» применено массовое действие куратора.",
+                    reverse("topic_detail", args=[ws.topic.pk]), Notification.Category.STATUS)
+        count += 1
+    messages.success(request, f"Обработано этапов: {count}.")
+    return redirect("control_center")
 
 
 @role_required(Role.SUPERVISOR, Role.ADMIN)
@@ -816,6 +1035,39 @@ def export_report_pdf(request):
             "overdue": sum(1 for s in stages if s.fact_date is None and s.plan_date < timezone.localdate()),
         })
     return render(request, "core/report_print.html", {"rows": rows, "today": timezone.localdate(), "generated_by": user})
+
+
+@role_required(Role.SUPERVISOR, Role.ADMIN)
+def export_report_pdf_file(request):
+    """Генерация настоящего PDF-файла отчёта через WeasyPrint."""
+    try:
+        from weasyprint import HTML
+    except Exception:
+        messages.error(request, "Для PDF-экспорта установите пакет weasyprint.")
+        return redirect("reports")
+    user = request.user
+    topics = Topic.objects.select_related("student", "supervisor", "student__group").prefetch_related("stages__status", "stages__stage")
+    if user.is_supervisor() and not user.is_admin_role():
+        topics = topics.filter(supervisor=user)
+    rows = []
+    for t in topics:
+        stages = list(t.stages.select_related("status", "stage"))
+        rows.append({
+            "topic": t,
+            "stages": stages,
+            "progress": t.progress_percent,
+            "overdue": sum(1 for s in stages if s.fact_date is None and s.plan_date < timezone.localdate()),
+        })
+    html = render(request, "core/report_print.html", {"rows": rows, "today": timezone.localdate(), "generated_by": user, "for_pdf": True})
+    html_bytes = html.content.decode("utf-8")
+    try:
+        pdf_bytes = HTML(string=html_bytes, base_url=request.build_absolute_uri("/")).write_pdf()
+    except Exception as exc:
+        messages.error(request, f"Не удалось сформировать PDF: {exc}")
+        return redirect("reports")
+    resp = HttpResponse(pdf_bytes, content_type="application/pdf")
+    resp["Content-Disposition"] = 'attachment; filename="vkr_report.pdf"'
+    return resp
 
 
 @role_required(Role.SUPERVISOR, Role.ADMIN)
