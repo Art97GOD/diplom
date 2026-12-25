@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import time, timedelta
 
 from django.core.management.base import BaseCommand
 from django.utils import timezone
@@ -25,7 +25,12 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         roles = {}
-        for code, title in [(Role.STUDENT, "Студент"), (Role.SUPERVISOR, "Руководитель"), (Role.ADMIN, "Администратор")]:
+        for code, title in [
+            (Role.STUDENT, "Студент"),
+            (Role.SUPERVISOR, "Руководитель"),
+            (Role.ADMIN, "Администратор"),
+            (Role.NORMOCONTROLLER, "Нормоконтролёр"),
+        ]:
             roles[code], _ = Role.objects.get_or_create(name=code, defaults={"title": title})
 
         statuses = [
@@ -71,12 +76,13 @@ class Command(BaseCommand):
         )
 
         def get_user(username, full_name, role, **extra):
+            password = extra.pop("password", "demo12345")
             user, created = User.objects.get_or_create(
                 username=username,
                 defaults={"full_name": full_name, "role": role, "onboarding_completed": True, **extra},
             )
             if created:
-                user.set_password(extra.pop("password", "demo12345"))
+                user.set_password(password)
                 user.save()
             elif not user.onboarding_completed:
                 user.onboarding_completed = True
@@ -90,6 +96,7 @@ class Command(BaseCommand):
             admin_user.save(update_fields=["is_staff", "is_superuser"])
 
         supervisor = get_user("supervisor", "Кириллов Денис Игоревич", roles[Role.SUPERVISOR], email="supervisor@example.com", password="supervisor12345")
+        normocontroller = get_user("normocontrol", "Петрова Ольга Викторовна", roles[Role.NORMOCONTROLLER], email="normocontrol@example.com", password="normocontrol12345")
         student = get_user("student", "Сепетджян Артур Армемнович", roles[Role.STUDENT], group=group, email="student@example.com", password="student12345")
         student2 = get_user("student2", "Иванова Мария Сергеевна", roles[Role.STUDENT], group=group2, email="student2@example.com", password="student12345")
 
@@ -193,5 +200,29 @@ class Command(BaseCommand):
                         defaults={"name": name, "date": base + timedelta(days=days), "status": Milestone.Status.PLANNED},
                     )
 
+        # Показываем разные состояния чек-листа допуска на двух демо-темах
+        norm = topic.milestones.filter(kind=Milestone.Kind.NORMOCONTROL).first()
+        if norm and norm.status != Milestone.Status.PASSED:
+            norm.status = Milestone.Status.PASSED
+            norm.result = "Допущено без замечаний"
+            norm.save(update_fields=["status", "result"])
+        pre = topic2.milestones.filter(kind=Milestone.Kind.PREDEFENSE).first()
+        if pre and pre.status != Milestone.Status.PASSED:
+            pre.status = Milestone.Status.PASSED
+            pre.result = "Рекомендована к допуску"
+            pre.save(update_fields=["status", "result"])
+        defense_date = today + timedelta(days=14)
+        if not topic2.admitted_to_defense:
+            topic2.admitted_to_defense = True
+            topic2.defense_grade = "отлично"
+            topic2.defense_datetime = timezone.make_aware(timezone.datetime.combine(defense_date, time(10, 30)))
+            topic2.defense_room = "Аудитория 204"
+            topic2.defense_commission = "Председатель: Кириллов Д.И.; секретарь: Петрова О.В."
+            topic2.save(update_fields=["admitted_to_defense", "defense_grade", "defense_datetime", "defense_room", "defense_commission"])
+        def_m2 = topic2.milestones.filter(kind=Milestone.Kind.DEFENSE).first()
+        if def_m2 and def_m2.date != defense_date:
+            def_m2.date = defense_date
+            def_m2.save(update_fields=["date"])
+
         self.stdout.write(self.style.SUCCESS("Демо-данные созданы."))
-        self.stdout.write("Логины/пароли: admin/admin12345, supervisor/supervisor12345, student/student12345, student2/student12345")
+        self.stdout.write("Логины/пароли: admin/admin12345, supervisor/supervisor12345, student/student12345, student2/student12345, normocontrol/normocontrol12345")

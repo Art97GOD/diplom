@@ -1,0 +1,11 @@
+[run]
+source = core
+omit =
+    */migrations/*
+    */tests.py
+    core/management/commands/er_diagram.py
+
+[report]
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:

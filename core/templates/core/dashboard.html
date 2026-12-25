@@ -10,6 +10,14 @@
   <div class="col-md-3"><div class="card card-stat"><div class="card-body"><div class="text-muted small">Средний прогресс</div><div class="fs-3 fw-bold">{{ avg_progress }}%</div></div></div></div>
 </div>
 
+<div class="card card-stat mb-4">
+  <div class="card-header bg-white"><strong>Диаграммы состояния этапов и прогресса тем</strong></div>
+  <div class="card-body row g-4 align-items-center">
+    <div class="col-lg-4"><div class="small text-muted mb-2">Распределение этапов по статусам</div>{{ status_chart|safe }}</div>
+    <div class="col-lg-8"><div class="small text-muted mb-2">Прогресс по темам</div><div class="chart-box">{{ progress_chart|safe }}</div></div>
+  </div>
+</div>
+
 <div class="row g-4">
   <div class="col-lg-8">
     <div class="card card-stat mb-4">

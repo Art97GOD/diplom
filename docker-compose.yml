@@ -12,6 +12,9 @@ services:
       DB_ENGINE: sqlite
       DB_NAME: /app/data/db.sqlite3
       EMAIL_NOTIFY_ENABLED: ${EMAIL_NOTIFY_ENABLED:-False}
+      MAX_TOPICS_PER_SUPERVISOR: ${MAX_TOPICS_PER_SUPERVISOR:-10}
+      LOGIN_FAIL_LIMIT: ${LOGIN_FAIL_LIMIT:-5}
+      LOGIN_FAIL_WINDOW: ${LOGIN_FAIL_WINDOW:-300}
     volumes:
       - vkr_data:/app/data
       - vkr_media:/app/media
@@ -55,6 +58,9 @@ services:
       DB_HOST: db
       DB_PORT: 5432
       EMAIL_NOTIFY_ENABLED: ${EMAIL_NOTIFY_ENABLED:-False}
+      MAX_TOPICS_PER_SUPERVISOR: ${MAX_TOPICS_PER_SUPERVISOR:-10}
+      LOGIN_FAIL_LIMIT: ${LOGIN_FAIL_LIMIT:-5}
+      LOGIN_FAIL_WINDOW: ${LOGIN_FAIL_WINDOW:-300}
     volumes:
       - vkr_media:/app/media
     restart: unless-stopped

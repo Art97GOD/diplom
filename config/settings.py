@@ -112,3 +112,24 @@ AUTH_USER_MODEL = "core.User"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"
 LOGOUT_REDIRECT_URL = "login"
+
+# Ограничение числа тем на одного руководителя (заявки и создание тем)
+MAX_TOPICS_PER_SUPERVISOR = int(os.getenv("MAX_TOPICS_PER_SUPERVISOR", "10"))
+
+# Защита от подбора пароля: не более N неудачных попыток за WINDOW секунд с одного адреса/логина
+LOGIN_FAIL_LIMIT = int(os.getenv("LOGIN_FAIL_LIMIT", "5"))
+LOGIN_FAIL_WINDOW = int(os.getenv("LOGIN_FAIL_WINDOW", "300"))
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "vkr-login-guard",
+    }
+}
+
+# Базовые заголовки безопасности
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+X_FRAME_OPTIONS = "DENY"

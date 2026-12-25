@@ -22,5 +22,7 @@ jobs:
         run: |
           python manage.py check
           python manage.py makemigrations --check --dry-run
-      - name: Run tests
-        run: python manage.py test core -v 1
+      - name: Run tests with coverage
+        run: |
+          coverage run manage.py test core -v 1
+          coverage report -m

@@ -6,6 +6,10 @@ __pycache__/
 venv/
 env/
 
+# Coverage / tests
+.coverage
+htmlcov/
+
 # Django
 *.sqlite3
 db.sqlite3
@@ -26,3 +30,6 @@ staticfiles/
 # OS
 .DS_Store
 Thumbs.db
+
+# Локальные отчёты и скриншоты (не входят в репозиторий кода)
+отчёт/

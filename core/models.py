@@ -10,10 +10,12 @@ class Role(models.Model):
     STUDENT = "student"
     SUPERVISOR = "supervisor"
     ADMIN = "admin"
+    NORMOCONTROLLER = "normocontroller"
     ROLE_CHOICES = [
         (STUDENT, "Студент"),
         (SUPERVISOR, "Руководитель"),
         (ADMIN, "Администратор"),
+        (NORMOCONTROLLER, "Нормоконтролёр"),
     ]
 
     name = models.CharField("Код роли", max_length=32, choices=ROLE_CHOICES, unique=True)
@@ -72,6 +74,13 @@ class User(AbstractUser):
     def is_admin_role(self):
         return self.role_code == Role.ADMIN or self.is_superuser
 
+    def is_normocontroller(self):
+        return self.role_code == Role.NORMOCONTROLLER
+
+    def is_reviewer(self):
+        """Право просматривать все темы и ставить допуск к защите."""
+        return self.is_admin_role() or self.is_normocontroller()
+
 
 class Topic(models.Model):
     class TopicStatus(models.TextChoices):
@@ -100,6 +109,11 @@ class Topic(models.Model):
     status = models.CharField("Статус темы", max_length=20, choices=TopicStatus.choices, default=TopicStatus.IN_PROGRESS)
     approval_note = models.TextField("Решение по согласованию", blank=True)
     reviewed_at = models.DateTimeField("Дата решения", null=True, blank=True)
+    admitted_to_defense = models.BooleanField("Допущена к защите", default=False)
+    defense_grade = models.CharField("Итоговая оценка", max_length=32, blank=True)
+    defense_datetime = models.DateTimeField("Дата и время защиты", null=True, blank=True)
+    defense_room = models.CharField("Аудитория", max_length=100, blank=True)
+    defense_commission = models.CharField("Состав комиссии", max_length=255, blank=True)
     created_at = models.DateTimeField("Создано", auto_now_add=True)
 
     class Meta:
@@ -124,6 +138,54 @@ class Topic(models.Model):
     def upcoming_count(self, days=7):
         today = timezone.localdate()
         return self.stages.filter(fact_date__isnull=True, plan_date__gte=today, plan_date__lte=today + timedelta(days=days)).count()
+
+    def defense_checklist(self):
+        """Контрольный чек-лист готовности темы к защите."""
+        stages = list(self.stages.all())
+        total = len(stages)
+        done = sum(1 for s in stages if s.status_id and s.status.code == StageStatus.DONE)
+        overdue = self.overdue_count()
+        milestones = {m.kind: m for m in self.milestones.all()}
+        normocontrol = milestones.get(Milestone.Kind.NORMOCONTROL)
+        predefense = milestones.get(Milestone.Kind.PREDEFENSE)
+        defense = milestones.get(Milestone.Kind.DEFENSE)
+        materials_bad = Material.objects.filter(
+            work_stage__topic=self, review_status=Material.ReviewStatus.REWORK
+        ).count()
+        items = [
+            {
+                "name": "Все этапы плана выполнены",
+                "ok": total > 0 and done == total,
+                "detail": f"Выполнено {done} из {total}",
+            },
+            {
+                "name": "Нет просроченных этапов",
+                "ok": overdue == 0,
+                "detail": f"Просрочено: {overdue}",
+            },
+            {
+                "name": "Нормоконтроль пройден",
+                "ok": bool(normocontrol and normocontrol.status == Milestone.Status.PASSED),
+                "detail": normocontrol.get_status_display() if normocontrol else "Не запланирован",
+            },
+            {
+                "name": "Предзащита пройдена",
+                "ok": bool(predefense and predefense.status == Milestone.Status.PASSED),
+                "detail": predefense.get_status_display() if predefense else "Не запланирована",
+            },
+            {
+                "name": "Материалы без замечаний на доработку",
+                "ok": materials_bad == 0,
+                "detail": f"На доработку: {materials_bad}",
+            },
+            {
+                "name": "Допуск к защите оформлен",
+                "ok": self.admitted_to_defense,
+                "detail": "Допущена" if self.admitted_to_defense else "Ожидает допуска",
+            },
+        ]
+        ready = sum(1 for item in items if item["ok"])
+        return {"items": items, "ready": ready, "total": len(items), "all_ok": ready == len(items), "defense": defense}
 
 
 class Stage(models.Model):

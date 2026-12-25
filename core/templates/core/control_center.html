@@ -32,6 +32,7 @@
       <button class="btn btn-sm btn-success" name="action" value="mark_done" type="submit">Отметить выполненными</button>
       <button class="btn btn-sm btn-outline-danger" name="action" value="mark_overdue" type="submit">Отметить просроченными</button>
       <button class="btn btn-sm btn-outline-secondary" name="action" value="shift_7" type="submit">Сдвинуть на 7 дней</button>
+      {% if user.role.name != 'normocontroller' %}<button class="btn btn-sm btn-outline-primary" name="action" value="remind" type="submit">Напомнить выбранным</button>{% endif %}
     </div>
   </div>
   <div class="table-responsive">

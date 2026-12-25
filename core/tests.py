@@ -1,6 +1,11 @@
 from datetime import timedelta
+from io import BytesIO
+from pathlib import Path
+import tempfile
 
 from django.core import mail
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -34,6 +39,9 @@ class VkrSystemTests(TestCase):
         cls.supervisor = User.objects.get(username="supervisor")
         cls.admin = User.objects.get(username="admin")
         cls.topic = Topic.objects.get(student=cls.student)
+
+    def setUp(self):
+        cache.clear()
 
     def test_01_login_and_role_cabinet(self):
         """Тест 1: вход по логину/паролю и переход в личный кабинет."""
@@ -362,3 +370,251 @@ class VkrSystemTests(TestCase):
         )
         ws2.refresh_from_db()
         self.assertNotEqual(ws2.progress_percent, 100)
+
+
+class VkrExtensionsTests(TestCase):
+    """Тесты расширений: графики, допуск к защите, расписание, импорт, безопасность."""
+
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_demo", verbosity=0)
+        cls.student = User.objects.get(username="student")
+        cls.student2 = User.objects.get(username="student2")
+        cls.supervisor = User.objects.get(username="supervisor")
+        cls.admin = User.objects.get(username="admin")
+        cls.normocontroller = User.objects.get(username="normocontrol")
+        cls.topic = Topic.objects.get(student=cls.student)
+        cls.topic2 = Topic.objects.get(student=cls.student2)
+
+    def setUp(self):
+        cache.clear()
+
+    def test_20_svg_charts_on_dashboard_and_reports(self):
+        """Тест 20: диаграммы строятся на дашборде и в отчётах без внешних библиотек."""
+        self.client.force_login(self.supervisor)
+        dash = self.client.get(reverse("dashboard"))
+        self.assertEqual(dash.status_code, 200)
+        self.assertIn("<svg", dash.context["status_chart"])
+        self.assertIn("<svg", dash.context["progress_chart"])
+        rep = self.client.get(reverse("reports"))
+        self.assertIn("<svg", rep.context["status_chart"])
+        self.assertIn("<svg", rep.context["topic_chart"])
+        self.assertIn("<svg", rep.context["group_chart"])
+
+    def test_21_defense_admission_and_checklist(self):
+        """Тест 21: чек-лист допуска и форма допуска/расписания защиты сохраняются."""
+        self.client.force_login(self.supervisor)
+        detail = self.client.get(reverse("topic_detail", args=[self.topic.pk]))
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.context["checklist"]["total"], 6)
+        self.assertIn("Чек-лист готовности к защите", detail.content.decode("utf-8"))
+        resp = self.client.post(
+            reverse("defense_admission", args=[self.topic.pk]),
+            {
+                "admitted_to_defense": "on",
+                "defense_grade": "хорошо",
+                "defense_datetime": "2027-01-20T11:00",
+                "defense_room": "Аудитория 101",
+                "defense_commission": "Председатель: Иванов И.И.",
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.topic.refresh_from_db()
+        self.assertTrue(self.topic.admitted_to_defense)
+        self.assertEqual(self.topic.defense_grade, "хорошо")
+        self.assertEqual(self.topic.defense_room, "Аудитория 101")
+        self.assertTrue(ActivityLog.objects.filter(topic=self.topic, action="admission").exists())
+        self.assertTrue(self.student.notifications.filter(text__contains="допуске").exists())
+
+    def test_22_normocontroller_permissions(self):
+        """Тест 22: нормоконтролёр видит все темы и ставит допуск, но не создаёт темы."""
+        self.client.force_login(self.normocontroller)
+        self.assertEqual(self.normocontroller.role_code, Role.NORMOCONTROLLER)
+        self.assertEqual(self.client.get(reverse("topic_list")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("schedule")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("reports")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("topic_detail", args=[self.topic2.pk])).status_code, 200)
+        self.assertRedirects(self.client.get(reverse("topic_create")), reverse("dashboard"))
+        resp = self.client.post(
+            reverse("defense_admission", args=[self.topic.pk]),
+            {"defense_grade": "отлично", "defense_room": "Аудитория 305"},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.topic.refresh_from_db()
+        self.assertEqual(self.topic.defense_room, "Аудитория 305")
+        ws = self.topic.stages.filter(fact_date__isnull=True).first()
+        self.client.post(reverse("control_bulk"), {"stage_ids": [ws.pk], "action": "mark_done"})
+        ws.refresh_from_db()
+        self.assertNotEqual(ws.progress_percent, 100)
+
+    def test_23_topic_transfer_to_another_supervisor(self):
+        """Тест 23: передача темы другому руководителю фиксируется в журнале."""
+        new_sup = User.objects.create_user(
+            username="supervisor2", password="supervisor12345",
+            full_name="Смирнов Пётр Павлович", role=Role.objects.get(name=Role.SUPERVISOR),
+        )
+        self.client.force_login(self.supervisor)
+        resp = self.client.post(
+            reverse("topic_transfer", args=[self.topic.pk]),
+            {"new_supervisor": new_sup.pk, "reason": "Смена научного руководителя"},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.topic.refresh_from_db()
+        self.assertEqual(self.topic.supervisor, new_sup)
+        self.assertTrue(ActivityLog.objects.filter(topic=self.topic, action="transfer").exists())
+        self.assertTrue(new_sup.notifications.filter(text__contains="передана тема").exists())
+
+    def test_24_excel_plan_template_and_import(self):
+        """Тест 24: скачивание шаблона плана и импорт дат из Excel."""
+        from openpyxl import Workbook, load_workbook
+
+        self.client.force_login(self.supervisor)
+        template = self.client.get(reverse("plan_import", args=[self.topic.pk]) + "?template=1")
+        self.assertEqual(template.status_code, 200)
+        self.assertTrue(template.content.startswith(b"PK"))
+        wb = load_workbook(BytesIO(template.content))
+        self.assertEqual(wb.active.cell(row=1, column=3).value, "Плановая дата (ГГГГ-ММ-ДД)")
+        ws = self.topic.stages.order_by("stage__order_num").first()
+        wb.active.cell(row=2, column=3).value = "2027-03-15"
+        buf = BytesIO()
+        wb.save(buf)
+        uploaded = SimpleUploadedFile(
+            "plan.xlsx", buf.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        resp = self.client.post(
+            reverse("plan_import", args=[self.topic.pk]),
+            {"file": uploaded},
+        )
+        self.assertEqual(resp.status_code, 302)
+        ws.refresh_from_db()
+        self.assertEqual(ws.plan_date.isoformat(), "2027-03-15")
+        bad = SimpleUploadedFile("plan.xlsx", b"not excel", content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        self.client.post(reverse("plan_import", args=[self.topic.pk]), {"file": bad})
+        ws.refresh_from_db()
+        self.assertEqual(ws.plan_date.isoformat(), "2027-03-15")
+
+    def test_25_defense_schedule_ics_and_xlsx(self):
+        """Тест 25: расписание защит и экспорт в .ics / ведомость .xlsx."""
+        self.client.force_login(self.normocontroller)
+        resp = self.client.get(reverse("schedule"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.context["entries"])
+        self.assertIn(self.student2.full_name, resp.content.decode("utf-8"))
+        ics = self.client.get(reverse("schedule_export_ics"))
+        self.assertEqual(ics.status_code, 200)
+        self.assertIn("BEGIN:VEVENT", ics.content.decode("utf-8"))
+        xlsx = self.client.get(reverse("schedule_export_xlsx"))
+        self.assertEqual(xlsx.status_code, 200)
+        self.assertTrue(xlsx.content.startswith(b"PK"))
+
+    def test_26_bulk_reminder_notification(self):
+        """Тест 26: массовое напоминание куратора создаёт уведомление студенту."""
+        ws = self.topic.stages.filter(fact_date__isnull=True).first()
+        self.client.force_login(self.supervisor)
+        before = self.student.notifications.filter(text__contains="Напоминание:").count()
+        resp = self.client.post(reverse("control_bulk"), {"stage_ids": [ws.pk], "action": "remind"})
+        self.assertEqual(resp.status_code, 302)
+        self.assertGreater(self.student.notifications.filter(text__contains="Напоминание:").count(), before)
+
+    def test_27_activity_log_pagination(self):
+        """Тест 27: журнал действий разбивается на страницы и сохраняет фильтры."""
+        for i in range(35):
+            ActivityLog.objects.create(user=self.admin, action="system", entity="Test", details=f"Запись {i}")
+        self.client.force_login(self.admin)
+        first = self.client.get(reverse("activity_log"))
+        self.assertEqual(first.status_code, 200)
+        self.assertGreaterEqual(first.context["page_obj"].paginator.count, 35)
+        self.assertGreaterEqual(first.context["page_obj"].paginator.num_pages, 2)
+        second = self.client.get(reverse("activity_log"), {"page": 2, "entity": "Test"})
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.context["entity_filter"], "Test")
+
+    def test_28_login_rate_limit_and_audit(self):
+        """Тест 28: ограничение частоты неверного входа и журнализация попыток."""
+        cache.clear()
+        for _ in range(6):
+            resp = self.client.post(reverse("login"), {"username": "student", "password": "wrong-password"})
+        self.assertIn("Слишком много неудачных попыток", resp.content.decode("utf-8"))
+        self.assertGreaterEqual(ActivityLog.objects.filter(action="login_failed").count(), 6)
+        cache.clear()
+        resp = self.client.post(reverse("login"), {"username": "student", "password": "student12345"})
+        self.assertRedirects(resp, reverse("dashboard"))
+        self.assertTrue(ActivityLog.objects.filter(user=self.student, action="login").exists())
+
+    def test_29_uploaded_file_signature_validation(self):
+        """Тест 29: загрузка файла с подменённым расширением отклоняется."""
+        from .forms import MaterialForm
+
+        bad = SimpleUploadedFile("fake.pdf", b"this is not a pdf", content_type="application/pdf")
+        form = MaterialForm(data={"title": "Подделка"}, files={"file": bad})
+        self.assertFalse(form.is_valid())
+        good = SimpleUploadedFile("real.pdf", b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n", content_type="application/pdf")
+        form_ok = MaterialForm(data={"title": "Настоящий PDF"}, files={"file": good})
+        self.assertTrue(form_ok.is_valid())
+
+    @override_settings(MAX_TOPICS_PER_SUPERVISOR=2)
+    def test_30_supervisor_topic_limit(self):
+        """Тест 30: лимит тем на руководителя ограничивает новые заявки."""
+        self.assertEqual(Topic.objects.filter(supervisor=self.supervisor).count(), 2)
+        self.client.force_login(self.student2)
+        resp = self.client.post(
+            reverse("topic_propose"),
+            {
+                "title": "Третья тема сверх лимита",
+                "description": "Проверка ограничения",
+                "supervisor": self.supervisor.pk,
+                "approved_date": timezone.localdate().isoformat(),
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(Topic.objects.filter(title="Третья тема сверх лимита").exists())
+
+    def test_31_topic_timeline(self):
+        """Тест 31: на карточке темы отображается единый таймлайн событий."""
+        self.client.force_login(self.supervisor)
+        resp = self.client.get(reverse("topic_detail", args=[self.topic.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.context["timeline"])
+        self.assertIn("Таймлайн темы", resp.content.decode("utf-8"))
+
+    def test_32_security_headers(self):
+        """Тест 32: базовые заголовки безопасности присутствуют в ответе."""
+        resp = self.client.get(reverse("login"))
+        self.assertEqual(resp["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(resp["X-Frame-Options"], "DENY")
+        self.assertEqual(resp["Referrer-Policy"], "same-origin")
+
+    def test_33_normocontroller_sees_all_topics(self):
+        """Тест 33: нормоконтролёр видит сводку по всем темам и группам."""
+        self.client.force_login(self.normocontroller)
+        rep = self.client.get(reverse("reports"))
+        self.assertEqual(len(rep.context["rows"]), Topic.objects.count())
+        self.assertTrue(rep.context["group_summary"])
+        control = self.client.get(reverse("control_center"))
+        self.assertEqual(control.status_code, 200)
+
+    def test_34_normocontroller_milestone_update(self):
+        """Тест 34: нормоконтролёр отмечает нормоконтроль как пройденный."""
+        m = self.topic2.milestones.get(kind=Milestone.Kind.NORMOCONTROL)
+        self.client.force_login(self.normocontroller)
+        resp = self.client.post(
+            reverse("milestone_update", args=[m.pk]),
+            {
+                "kind": m.kind, "name": m.name, "date": m.date.isoformat(),
+                "status": Milestone.Status.PASSED, "result": "Без замечаний", "comment": "",
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        m.refresh_from_db()
+        self.assertEqual(m.status, Milestone.Status.PASSED)
+
+    def test_35_er_diagram_command(self):
+        """Тест 35: команда ER-диаграммы формирует Mermaid и автономный HTML."""
+        with tempfile.TemporaryDirectory() as tmp:
+            call_command("er_diagram", output=tmp, verbosity=0)
+            md = (Path(tmp) / "ER_DIAGRAM.md").read_text(encoding="utf-8")
+            html = (Path(tmp) / "er_diagram.html").read_text(encoding="utf-8")
+            self.assertIn("erDiagram", md)
+            self.assertIn("core_topic", md)
+            self.assertIn("core_stagechange", html)

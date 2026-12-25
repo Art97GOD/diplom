@@ -28,6 +28,68 @@
   <div class="col-md-4"><div class="card card-stat"><div class="card-body"><div class="text-muted small">Просроченных этапов</div><div class="fs-3 fw-bold {% if overdue_count %}text-danger{% endif %}">{{ overdue_count }}</div></div></div></div>
 </div>
 
+<div class="row g-4 mb-4">
+  <div class="col-lg-7">
+    <div class="card card-stat h-100">
+      <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <strong>Чек-лист готовности к защите</strong>
+        <span class="badge {% if checklist.all_ok %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ checklist.ready }} / {{ checklist.total }}</span>
+      </div>
+      <div class="card-body">
+        {% for item in checklist.items %}
+          <div class="d-flex justify-content-between align-items-center border-bottom py-1 small">
+            <div><strong>{{ item.name }}</strong><div class="text-muted">{{ item.detail }}</div></div>
+            <span class="badge {% if item.ok %}bg-success{% else %}bg-secondary{% endif %}">{% if item.ok %}Выполнено{% else %}Нет{% endif %}</span>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card card-stat mb-3">
+      <div class="card-header bg-white"><strong>Допуск и расписание защиты</strong></div>
+      <div class="card-body">
+        {% if can_defense %}
+        <form method="post" action="{% url 'defense_admission' topic.pk %}">
+          {% csrf_token %}
+          <div class="form-check mb-2">{{ defense_form.admitted_to_defense }} <label class="form-check-label" for="{{ defense_form.admitted_to_defense.id_for_label }}">{{ defense_form.admitted_to_defense.label }}</label></div>
+          <div class="mb-2">{{ defense_form.defense_grade.label_tag }} {{ defense_form.defense_grade }}</div>
+          <div class="mb-2">{{ defense_form.defense_datetime.label_tag }} {{ defense_form.defense_datetime }}</div>
+          <div class="mb-2">{{ defense_form.defense_room.label_tag }} {{ defense_form.defense_room }}</div>
+          <div class="mb-2">{{ defense_form.defense_commission.label_tag }} {{ defense_form.defense_commission }}</div>
+          <button class="btn btn-sm btn-primary" type="submit">Сохранить допуск</button>
+        </form>
+        {% else %}
+          <div class="small">Допуск: <strong>{% if topic.admitted_to_defense %}Допущена{% else %}Ожидает допуска{% endif %}</strong></div>
+          <div class="small">Защита: {{ topic.defense_datetime|date:"d.m.Y H:i"|default:"не назначена" }}</div>
+          <div class="small">Аудитория: {{ topic.defense_room|default:"-" }}</div>
+        {% endif %}
+      </div>
+    </div>
+    {% if can_edit %}
+    <div class="card card-stat">
+      <div class="card-header bg-white"><strong>Передача темы и импорт плана</strong></div>
+      <div class="card-body">
+        <form method="post" action="{% url 'topic_transfer' topic.pk %}" class="mb-3">
+          {% csrf_token %}
+          <div class="small text-muted mb-1">Передать тему другому руководителю</div>
+          {{ transfer_form.new_supervisor }}
+          <input class="form-control form-control-sm mt-1 mb-1" name="reason" placeholder="Причина (необязательно)">
+          <button class="btn btn-sm btn-outline-secondary" type="submit">Передать</button>
+        </form>
+        <form method="post" action="{% url 'plan_import' topic.pk %}" enctype="multipart/form-data">
+          {% csrf_token %}
+          <div class="small text-muted mb-1">Импорт плановых дат из Excel</div>
+          <input class="form-control form-control-sm mb-1" type="file" name="file" accept=".xlsx">
+          <button class="btn btn-sm btn-outline-primary" type="submit">Импортировать</button>
+          <a class="btn btn-sm btn-outline-secondary" href="{% url 'plan_import' topic.pk %}?template=1">Скачать шаблон</a>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
 <div class="card card-stat mb-4">
   <div class="card-header bg-white d-flex justify-content-between align-items-center">
     <strong>План этапов и контроль сроков</strong>
@@ -178,6 +240,20 @@
         {% endfor %}
       </div>
     </div>
+  </div>
+</div>
+
+<div class="card card-stat mt-4">
+  <div class="card-header bg-white"><strong>Таймлайн темы (единая хронология событий)</strong></div>
+  <div class="card-body">
+    {% for e in timeline %}
+      <div class="timeline-item">
+        <div class="timeline-kind">{{ e.kind }} | {{ e.at|date:"d.m.Y H:i" }} | {{ e.actor }}</div>
+        <div class="small"><strong>{{ e.title }}</strong> - {{ e.detail|truncatechars:180 }}</div>
+      </div>
+    {% empty %}
+      <div class="text-muted small">Событий пока нет.</div>
+    {% endfor %}
   </div>
 </div>
 {% endblock %}

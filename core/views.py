@@ -8,7 +8,9 @@ from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.cache import cache
 from django.core.mail import send_mail
+from django.core.paginator import Paginator
 from django.db.models import Avg, Count, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -16,14 +18,18 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
+from .charts import donut_chart, horizontal_bars
 from .forms import (
     BulkShiftForm,
+    DefenseAdmissionForm,
     LoginForm,
     MaterialForm,
     MilestoneForm,
+    PlanImportForm,
     RegisterForm,
     ReminderSettingForm,
     TopicProposalForm,
+    TopicTransferForm,
     StageCommentForm,
     TopicForm,
     WorkStageForm,
@@ -72,6 +78,20 @@ class RoleRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
         return super().handle_no_permission()
 
 
+def _scope_topics(user):
+    """Темы, доступные пользователю на чтение в аналитических разделах."""
+    if user.is_reviewer():
+        return Topic.objects.all()
+    if user.is_supervisor():
+        return Topic.objects.filter(supervisor=user)
+    return Topic.objects.none()
+
+
+def _client_ip(request):
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    return (forwarded.split(",")[0].strip() if forwarded else "") or request.META.get("REMOTE_ADDR", "unknown")
+
+
 class LoginView(auth_views.LoginView):
     template_name = "core/login.html"
     authentication_form = LoginForm
@@ -81,6 +101,36 @@ class LoginView(auth_views.LoginView):
         if not self.request.user.onboarding_completed:
             return reverse("onboarding")
         return super().get_success_url()
+
+    def post(self, request, *args, **kwargs):
+        username = (request.POST.get("username") or "").strip()
+        ip = _client_ip(request)
+        key = f"login_fail:{ip}:{username.lower()}"
+        fails = cache.get(key, 0)
+        limit = getattr(settings, "LOGIN_FAIL_LIMIT", 5)
+        window = getattr(settings, "LOGIN_FAIL_WINDOW", 300)
+        if fails >= limit:
+            ActivityLog.objects.create(
+                user=None, action="login_failed", entity="User",
+                details=f"Вход заблокирован по лимиту попыток: {username} ({ip})",
+            )
+            form = self.get_form()
+            form.add_error(None, "Слишком много неудачных попыток входа. Повторите через несколько минут.")
+            return self.form_invalid(form)
+        response = super().post(request, *args, **kwargs)
+        if request.user.is_authenticated:
+            cache.delete(key)
+            ActivityLog.objects.create(
+                user=request.user, action="login", entity="User", entity_id=request.user.id,
+                details=f"Вход в систему ({ip})",
+            )
+        else:
+            cache.set(key, fails + 1, window)
+            ActivityLog.objects.create(
+                user=None, action="login_failed", entity="User",
+                details=f"Неудачная попытка входа: {username} ({ip})",
+            )
+        return response
 
 
 class LogoutView(auth_views.LogoutView):
@@ -228,6 +278,54 @@ def notify_user(user, text, link="", category=Notification.Category.SYSTEM):
             )
 
 
+def build_topic_timeline(topic, limit=40):
+    """Единая хронология событий по теме: изменения этапов, комментарии, материалы, вехи, журнал."""
+    events = []
+    for c in StageChange.objects.filter(work_stage__topic=topic).select_related("user", "work_stage__stage")[:30]:
+        events.append({
+            "at": c.created_at,
+            "kind": "Изменение этапа",
+            "actor": c.user.full_name if c.user else "Система",
+            "title": f"{c.work_stage.stage.name}: {c.field}",
+            "detail": f"{c.old_value or '-'} -> {c.new_value or '-'}",
+        })
+    for c in StageComment.objects.filter(work_stage__topic=topic).select_related("author", "work_stage__stage")[:30]:
+        events.append({
+            "at": c.created_at,
+            "kind": "Замечание",
+            "actor": c.author.full_name if c.author else "Система",
+            "title": c.work_stage.stage.name,
+            "detail": c.text,
+        })
+    for m in Material.objects.filter(work_stage__topic=topic).select_related("uploaded_by", "work_stage__stage")[:30]:
+        events.append({
+            "at": m.created_at,
+            "kind": "Материал",
+            "actor": m.uploaded_by.full_name if m.uploaded_by else "Система",
+            "title": f"{m.title} (v{m.version})",
+            "detail": m.get_review_status_display(),
+        })
+    for m in Milestone.objects.filter(topic=topic)[:20]:
+        if m.created_at:
+            events.append({
+                "at": m.created_at,
+                "kind": "Мероприятие",
+                "actor": "Система",
+                "title": m.name,
+                "detail": f"{m.get_status_display()} ({m.date:%d.%m.%Y})" if m.date else m.get_status_display(),
+            })
+    for l in topic.logs.select_related("user")[:40]:
+        events.append({
+            "at": l.created_at,
+            "kind": "Действие",
+            "actor": l.user.full_name if l.user else "Система",
+            "title": l.action,
+            "detail": l.details or l.entity,
+        })
+    events.sort(key=lambda e: e["at"], reverse=True)
+    return events[:limit]
+
+
 def build_notifications_for_user(user, force=False):
     """Уведомления о дедлайнах. force=True — сформировать даже если настройки выключены (ручной запуск)."""
     settings_obj = ReminderSetting.get_solo()
@@ -278,7 +376,7 @@ def dashboard(request):
     topics = Topic.objects.select_related("student", "supervisor", "student__group").prefetch_related("stages__status", "stages__stage", "milestones")
     if user.is_student():
         topics = topics.filter(student=user)
-    elif user.is_supervisor():
+    elif user.is_supervisor() and not user.is_reviewer():
         topics = topics.filter(supervisor=user)
 
     topic_list = list(topics)
@@ -298,8 +396,19 @@ def dashboard(request):
     avg_progress = round(all_stages.aggregate(v=Avg("progress_percent"))["v"] or 0)
 
     notifications = request.user.notifications.filter(is_read=False)[:10]
-    recent_logs = ActivityLog.objects.select_related("user").filter(topic__in=topic_list)[:10] if (user.is_admin_role() or user.is_supervisor()) else []
+    recent_logs = ActivityLog.objects.select_related("user").filter(topic__in=topic_list)[:10] if (user.is_reviewer() or user.is_supervisor()) else []
     upcoming_milestones = Milestone.objects.select_related("topic").filter(topic__in=topic_list, date__gte=today).order_by("date")[:8]
+
+    status_counts = list(all_stages.values("status__name", "status__color").annotate(v=Count("id")))
+    status_chart = donut_chart([
+        {"label": row["status__name"] or "Без статуса", "value": row["v"], "color": row["status__color"] or "#6c757d"}
+        for row in status_counts
+    ])
+    progress_chart = horizontal_bars([
+        {"label": t.title[:45], "value": t.progress_percent,
+         "color": "#dc3545" if t.overdue_count() else "#2d6cb5"}
+        for t in topic_list[:10]
+    ], label_width=280, empty_text="Тем для диаграммы пока нет.")
 
     context = {
         "topics": topic_list,
@@ -313,6 +422,8 @@ def dashboard(request):
         "notifications": notifications,
         "recent_logs": recent_logs,
         "upcoming_milestones": upcoming_milestones,
+        "status_chart": status_chart,
+        "progress_chart": progress_chart,
         "today": today,
     }
     return render(request, "core/dashboard.html", context)
@@ -322,12 +433,12 @@ class TopicListView(RoleRequiredMixin, ListView):
     model = Topic
     template_name = "core/topic_list.html"
     context_object_name = "topics"
-    allowed_roles = (Role.SUPERVISOR, Role.ADMIN)
+    allowed_roles = (Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
 
     def get_queryset(self):
         qs = Topic.objects.select_related("student", "supervisor", "student__group").order_by("-approved_date")
         user = self.request.user
-        if user.is_supervisor() and not user.is_admin_role():
+        if user.is_supervisor() and not user.is_reviewer():
             qs = qs.filter(supervisor=user)
         q = self.request.GET.get("q", "").strip()
         status = self.request.GET.get("status", "").strip()
@@ -369,6 +480,12 @@ class TopicCreateView(RoleRequiredMixin, CreateView):
     allowed_roles = (Role.SUPERVISOR, Role.ADMIN)
 
     def form_valid(self, form):
+        supervisor = form.cleaned_data.get("supervisor")
+        limit = getattr(settings, "MAX_TOPICS_PER_SUPERVISOR", 10)
+        if supervisor and not self.request.user.is_reviewer():
+            if Topic.objects.filter(supervisor=supervisor).count() >= limit:
+                messages.error(self.request, f"У руководителя {supervisor.full_name} достигнут лимит тем ({limit}).")
+                return redirect("topic_list")
         response = super().form_valid(form)
         ensure_stage_plan(self.object)
         ensure_default_milestones(self.object)
@@ -408,6 +525,11 @@ def topic_propose(request):
     if request.method == "POST":
         form = TopicProposalForm(request.POST)
         if form.is_valid():
+            supervisor = form.cleaned_data.get("supervisor")
+            limit = getattr(settings, "MAX_TOPICS_PER_SUPERVISOR", 10)
+            if supervisor and Topic.objects.filter(supervisor=supervisor).count() >= limit:
+                messages.error(request, f"У выбранного руководителя достигнут лимит тем ({limit}). Выберите другого руководителя.")
+                return render(request, "core/topic_propose.html", {"form": form})
             topic = form.save(commit=False)
             topic.student = request.user
             topic.status = Topic.TopicStatus.PENDING
@@ -464,7 +586,7 @@ class TopicDetailView(LoginRequiredMixin, DetailView):
             "stages__stage", "stages__status", "stages__comments__author", "stages__materials", "milestones", "logs__user"
         )
         user = self.request.user
-        if user.is_superuser or user.is_admin_role():
+        if user.is_reviewer():
             return qs
         if user.is_supervisor():
             return qs.filter(supervisor=user)
@@ -487,11 +609,17 @@ class TopicDetailView(LoginRequiredMixin, DetailView):
         ctx["stages"] = stages
         ctx["progress"] = topic.progress_percent
         ctx["overdue_count"] = topic.overdue_count()
-        ctx["can_edit"] = self.request.user.is_admin_role() or (self.request.user.is_supervisor() and topic.supervisor_id == self.request.user.id)
+        user = self.request.user
+        ctx["can_edit"] = user.is_admin_role() or (user.is_supervisor() and topic.supervisor_id == user.id)
+        ctx["can_defense"] = ctx["can_edit"] or user.is_normocontroller()
         ctx["milestones"] = topic.milestones.all()
         ctx["milestone_form"] = MilestoneForm()
         ctx["bulk_shift_form"] = BulkShiftForm()
         ctx["logs"] = topic.logs.select_related("user")[:20]
+        ctx["checklist"] = topic.defense_checklist()
+        ctx["defense_form"] = DefenseAdmissionForm(instance=topic)
+        ctx["transfer_form"] = TopicTransferForm()
+        ctx["timeline"] = build_topic_timeline(topic)
         return ctx
 
 
@@ -676,7 +804,7 @@ def _calendar_month_bounds(base):
 def _calendar_filtered_topics(request):
     user = request.user
     topics = Topic.objects.select_related("student", "supervisor", "student__group")
-    if user.is_supervisor() and not user.is_admin_role():
+    if user.is_supervisor() and not user.is_reviewer():
         topics = topics.filter(supervisor=user)
     group_id = request.GET.get("group") or ""
     student_id = request.GET.get("student") or ""
@@ -687,7 +815,7 @@ def _calendar_filtered_topics(request):
     return topics, group_id, student_id
 
 
-@role_required(Role.SUPERVISOR, Role.ADMIN)
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
 def calendar_view(request):
     user = request.user
     today = timezone.localdate()
@@ -740,7 +868,7 @@ def calendar_view(request):
     return render(request, "core/calendar.html", context)
 
 
-@role_required(Role.SUPERVISOR, Role.ADMIN)
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
 def export_calendar_ics(request):
     """Экспорт дедлайнов и контрольных мероприятий месяца в формате iCalendar (.ics)."""
     base = _calendar_base_month(request)
@@ -787,12 +915,12 @@ def export_calendar_ics(request):
     return resp
 
 
-@role_required(Role.SUPERVISOR, Role.ADMIN)
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
 def control_center(request):
     user = request.user
     today = timezone.localdate()
     qs = WorkStage.objects.select_related("topic", "stage", "status", "topic__student", "topic__supervisor", "topic__student__group")
-    if user.is_supervisor() and not user.is_admin_role():
+    if user.is_supervisor() and not user.is_reviewer():
         qs = qs.filter(topic__supervisor=user)
 
     f = (request.GET.get("filter") or "all").strip()
@@ -825,7 +953,7 @@ def control_center(request):
 
     # Сводная таблица "студент x этап"
     topics_qs = Topic.objects.select_related("student", "student__group", "supervisor").order_by("student__full_name")
-    if user.is_supervisor() and not user.is_admin_role():
+    if user.is_supervisor() and not user.is_reviewer():
         topics_qs = topics_qs.filter(supervisor=user)
     matrix_stages = list(Stage.objects.order_by("order_num")[:10])
     matrix = []
@@ -865,7 +993,7 @@ def control_bulk_action(request):
     action = (request.POST.get("action") or "").strip()
     qs = WorkStage.objects.filter(pk__in=ids).select_related("topic", "status")
     user = request.user
-    if user.is_supervisor() and not user.is_admin_role():
+    if user.is_supervisor() and not user.is_reviewer():
         qs = qs.filter(topic__supervisor=user)
     today = timezone.localdate()
     count = 0
@@ -887,6 +1015,16 @@ def control_bulk_action(request):
             ws.plan_date = ws.plan_date + timedelta(days=7)
             sync_stage_status(ws, save=True)
             log_action(user, "bulk_shift", "WorkStage", ws.id, f"Срок сдвинут на 7 дней: {ws.stage.name}", topic=ws.topic)
+        elif action == "remind":
+            notify_user(
+                ws.topic.student,
+                f"Напоминание: этап «{ws.stage.name}» по теме «{ws.topic.title}» (план: {ws.plan_date:%d.%m.%Y}).",
+                reverse("topic_detail", args=[ws.topic.pk]),
+                Notification.Category.DEADLINE,
+            )
+            log_action(user, "bulk_remind", "WorkStage", ws.id, f"Напоминание по этапу: {ws.stage.name}", topic=ws.topic)
+            count += 1
+            continue
         else:
             messages.error(request, "Неизвестное действие.")
             return redirect("control_center")
@@ -897,11 +1035,11 @@ def control_bulk_action(request):
     return redirect("control_center")
 
 
-@role_required(Role.SUPERVISOR, Role.ADMIN)
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
 def reports_view(request):
     user = request.user
     topics = Topic.objects.select_related("student", "supervisor", "student__group").prefetch_related("stages__status")
-    if user.is_supervisor() and not user.is_admin_role():
+    if user.is_supervisor() and not user.is_reviewer():
         topics = topics.filter(supervisor=user)
 
     rows = []
@@ -918,20 +1056,20 @@ def reports_view(request):
             "progress": t.progress_percent,
         })
 
-    # group summary
+    # group summary (в рамках видимых пользователю тем)
     group_summary = []
-    if user.is_admin_role():
-        groups = Group.objects.order_by("name")
-        for g in groups:
-            g_topics = Topic.objects.filter(student__group=g)
-            g_stages = WorkStage.objects.filter(topic__in=g_topics)
-            g_total = g_topics.count()
-            g_overdue = g_stages.filter(fact_date__isnull=True, plan_date__lt=timezone.localdate()).count()
-            g_avg = round(g_stages.aggregate(v=Avg("progress_percent"))["v"] or 0)
-            if g_total or g_stages.exists():
-                group_summary.append({"group": g, "topics": g_total, "overdue": g_overdue, "avg": g_avg})
-        # supervisor summary
-        sup_summary = []
+    for g in Group.objects.order_by("name"):
+        g_topics = topics.filter(student__group=g)
+        g_total = g_topics.count()
+        if not g_total:
+            continue
+        g_stages = WorkStage.objects.filter(topic__in=g_topics)
+        g_overdue = g_stages.filter(fact_date__isnull=True, plan_date__lt=timezone.localdate()).count()
+        g_avg = round(g_stages.aggregate(v=Avg("progress_percent"))["v"] or 0)
+        group_summary.append({"group": g, "topics": g_total, "overdue": g_overdue, "avg": g_avg})
+
+    sup_summary = []
+    if user.is_reviewer():
         for sup in User.objects.filter(role__name=Role.SUPERVISOR).order_by("full_name"):
             s_topics = Topic.objects.filter(supervisor=sup)
             s_stages = WorkStage.objects.filter(topic__in=s_topics)
@@ -942,14 +1080,36 @@ def reports_view(request):
                     "overdue": s_stages.filter(fact_date__isnull=True, plan_date__lt=timezone.localdate()).count(),
                     "avg": round(s_stages.aggregate(v=Avg("progress_percent"))["v"] or 0),
                 })
-    else:
-        sup_summary = []
 
-    context = {"rows": rows, "group_summary": group_summary, "sup_summary": sup_summary}
+    status_counts = list(
+        WorkStage.objects.filter(topic__in=topics).values("status__name", "status__color").annotate(v=Count("id"))
+    )
+    status_chart = donut_chart([
+        {"label": r["status__name"] or "Без статуса", "value": r["v"], "color": r["status__color"] or "#6c757d"}
+        for r in status_counts
+    ])
+    group_chart = horizontal_bars([
+        {"label": g["group"].name, "value": g["overdue"], "color": "#dc3545" if g["overdue"] else "#198754"}
+        for g in group_summary
+    ], label_width=190, empty_text="Нет данных по группам.")
+    topic_chart = horizontal_bars([
+        {"label": r["topic"].title[:45], "value": r["progress"],
+         "color": "#dc3545" if r["overdue"] else "#2d6cb5"}
+        for r in rows[:10]
+    ], label_width=280, empty_text="Нет данных по темам.")
+
+    context = {
+        "rows": rows,
+        "group_summary": group_summary,
+        "sup_summary": sup_summary,
+        "status_chart": status_chart,
+        "group_chart": group_chart,
+        "topic_chart": topic_chart,
+    }
     return render(request, "core/reports.html", context)
 
 
-@role_required(Role.SUPERVISOR, Role.ADMIN)
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
 def export_topics_xlsx(request):
     try:
         from openpyxl import Workbook
@@ -960,7 +1120,7 @@ def export_topics_xlsx(request):
 
     user = request.user
     topics = Topic.objects.select_related("student", "supervisor", "student__group").order_by("student__full_name")
-    if user.is_supervisor() and not user.is_admin_role():
+    if user.is_supervisor() and not user.is_reviewer():
         topics = topics.filter(supervisor=user)
 
     wb = Workbook()
@@ -1018,12 +1178,12 @@ def export_topics_xlsx(request):
     return resp
 
 
-@role_required(Role.SUPERVISOR, Role.ADMIN)
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
 def export_report_pdf(request):
     """Printable HTML report (user can save as PDF from browser) + also serves as report page."""
     user = request.user
     topics = Topic.objects.select_related("student", "supervisor", "student__group").prefetch_related("stages__status", "stages__stage")
-    if user.is_supervisor() and not user.is_admin_role():
+    if user.is_supervisor() and not user.is_reviewer():
         topics = topics.filter(supervisor=user)
     rows = []
     for t in topics:
@@ -1037,7 +1197,7 @@ def export_report_pdf(request):
     return render(request, "core/report_print.html", {"rows": rows, "today": timezone.localdate(), "generated_by": user})
 
 
-@role_required(Role.SUPERVISOR, Role.ADMIN)
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
 def export_report_pdf_file(request):
     """Генерация настоящего PDF-файла отчёта через WeasyPrint."""
     try:
@@ -1047,7 +1207,7 @@ def export_report_pdf_file(request):
         return redirect("reports")
     user = request.user
     topics = Topic.objects.select_related("student", "supervisor", "student__group").prefetch_related("stages__status", "stages__stage")
-    if user.is_supervisor() and not user.is_admin_role():
+    if user.is_supervisor() and not user.is_reviewer():
         topics = topics.filter(supervisor=user)
     rows = []
     for t in topics:
@@ -1088,12 +1248,12 @@ def milestone_create(request, topic_pk):
     return redirect("topic_detail", pk=topic.pk)
 
 
-@role_required(Role.SUPERVISOR, Role.ADMIN)
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
 def milestone_update(request, pk):
     m = get_object_or_404(Milestone.objects.select_related("topic"), pk=pk)
     topic = m.topic
     user = request.user
-    if not (user.is_admin_role() or topic.supervisor_id == user.id):
+    if not (user.is_admin_role() or user.is_normocontroller() or topic.supervisor_id == user.id):
         messages.error(request, "Нет прав.")
         return redirect("topic_detail", pk=topic.pk)
     if request.method == "POST":
@@ -1187,11 +1347,11 @@ def workstage_delete(request, pk):
     return redirect("topic_detail", pk=topic.pk)
 
 
-@role_required(Role.SUPERVISOR, Role.ADMIN)
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
 def activity_log_view(request):
     user = request.user
     qs = ActivityLog.objects.select_related("user", "topic").order_by("-created_at")
-    if user.is_supervisor() and not user.is_admin_role():
+    if user.is_supervisor() and not user.is_reviewer():
         qs = qs.filter(Q(topic__supervisor=user) | Q(user=user))
     action = (request.GET.get("action") or "").strip()
     entity = (request.GET.get("entity") or "").strip()
@@ -1203,7 +1363,13 @@ def activity_log_view(request):
     if q:
         qs = qs.filter(Q(details__icontains=q) | Q(topic__title__icontains=q) | Q(user__full_name__icontains=q))
     actions = ActivityLog.objects.values_list("action", flat=True).distinct().order_by("action")
-    return render(request, "core/activity_log.html", {"logs": qs[:300], "actions": actions, "action_filter": action, "entity_filter": entity, "q": q})
+    page = Paginator(qs, 30).get_page(request.GET.get("page"))
+    query_params = request.GET.copy()
+    query_params.pop("page", None)
+    return render(request, "core/activity_log.html", {
+        "logs": page, "page_obj": page, "query_string": query_params.urlencode(),
+        "actions": actions, "action_filter": action, "entity_filter": entity, "q": q,
+    })
 
 
 @login_required
@@ -1246,3 +1412,266 @@ def reminder_settings_view(request):
     else:
         form = ReminderSettingForm(instance=settings_obj)
     return render(request, "core/reminder_settings.html", {"form": form})
+
+
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
+def defense_admission(request, pk):
+    """Оформление допуска к защите и параметров расписания защиты."""
+    topic = get_object_or_404(Topic.objects.select_related("student", "supervisor"), pk=pk)
+    user = request.user
+    if not (user.is_reviewer() or topic.supervisor_id == user.id):
+        messages.error(request, "Нет прав на оформление допуска по этой теме.")
+        return redirect("topic_detail", pk=topic.pk)
+    if request.method == "POST":
+        form = DefenseAdmissionForm(request.POST, instance=topic)
+        if form.is_valid():
+            form.save()
+            log_action(
+                user, "admission", "Topic", topic.id,
+                f"Допуск: {'да' if topic.admitted_to_defense else 'нет'}, оценка: {topic.defense_grade or '-'}, "
+                f"защита: {topic.defense_datetime:%d.%m.%Y %H:%M}" if topic.defense_datetime else
+                f"Допуск: {'да' if topic.admitted_to_defense else 'нет'}, оценка: {topic.defense_grade or '-'}",
+                topic=topic,
+            )
+            notify_user(topic.student, f"Обновлены данные о допуске и защите по теме «{topic.title}».",
+                        reverse("topic_detail", args=[topic.pk]), Notification.Category.STATUS)
+            messages.success(request, "Данные о допуске и защите сохранены.")
+        else:
+            messages.error(request, "Проверьте форму допуска (дата и время защиты).")
+    return redirect("topic_detail", pk=topic.pk)
+
+
+@role_required(Role.SUPERVISOR, Role.ADMIN)
+def topic_transfer(request, pk):
+    """Передача темы другому руководителю с сохранением истории."""
+    topic = get_object_or_404(Topic.objects.select_related("student", "supervisor"), pk=pk)
+    user = request.user
+    if not (user.is_admin_role() or topic.supervisor_id == user.id):
+        messages.error(request, "Нет прав на передачу этой темы.")
+        return redirect("topic_detail", pk=topic.pk)
+    if request.method == "POST":
+        form = TopicTransferForm(request.POST)
+        if form.is_valid():
+            old_supervisor = topic.supervisor
+            new_supervisor = form.cleaned_data["new_supervisor"]
+            reason = (form.cleaned_data.get("reason") or "").strip()
+            topic.supervisor = new_supervisor
+            topic.save(update_fields=["supervisor"])
+            details = f"Руководитель изменён: {old_supervisor.full_name} -> {new_supervisor.full_name}"
+            if reason:
+                details += f". Причина: {reason}"
+            log_action(user, "transfer", "Topic", topic.id, details, topic=topic)
+            notify_user(new_supervisor, f"Вам передана тема ВКР: {topic.title}",
+                        reverse("topic_detail", args=[topic.pk]), Notification.Category.STATUS)
+            notify_user(old_supervisor, f"Тема ВКР передана другому руководителю: {topic.title}",
+                        reverse("topic_detail", args=[topic.pk]), Notification.Category.STATUS)
+            notify_user(topic.student, f"По вашей теме ВКР изменён руководитель: {new_supervisor.full_name}",
+                        reverse("topic_detail", args=[topic.pk]), Notification.Category.STATUS)
+            messages.success(request, "Тема передана новому руководителю.")
+        else:
+            messages.error(request, "Выберите корректного руководителя.")
+    return redirect("topic_detail", pk=topic.pk)
+
+
+@role_required(Role.SUPERVISOR, Role.ADMIN)
+def plan_import(request, topic_pk):
+    """Импорт плановых дат этапов из Excel (.xlsx) и скачивание шаблона."""
+    topic = get_object_or_404(Topic.objects.select_related("supervisor"), pk=topic_pk)
+    user = request.user
+    if not (user.is_admin_role() or topic.supervisor_id == user.id):
+        messages.error(request, "Нет прав на импорт плана этой темы.")
+        return redirect("topic_detail", pk=topic.pk)
+
+    if request.GET.get("template") == "1":
+        try:
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+        except Exception:
+            messages.error(request, "Для работы с Excel нужен пакет openpyxl.")
+            return redirect("topic_detail", pk=topic.pk)
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "План этапов"
+        ws.append(["Номер этапа", "Название этапа", "Плановая дата (ГГГГ-ММ-ДД)"])
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="1F4E79")
+        for ws_stage in topic.stages.select_related("stage").order_by("stage__order_num"):
+            ws.append([ws_stage.stage.order_num, ws_stage.stage.name, ws_stage.plan_date.isoformat()])
+        for idx, width in enumerate([14, 60, 28], start=1):
+            ws.column_dimensions[get_column_letter(idx)].width = width
+        buf = BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        resp = HttpResponse(buf.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        resp["Content-Disposition"] = 'attachment; filename="vkr_plan_template.xlsx"'
+        return resp
+
+    if request.method == "POST":
+        form = PlanImportForm(request.POST, request.FILES)
+        if form.is_valid():
+            try:
+                from openpyxl import load_workbook
+            except Exception:
+                messages.error(request, "Для импорта нужен пакет openpyxl.")
+                return redirect("topic_detail", pk=topic.pk)
+            uploaded = form.cleaned_data["file"]
+            try:
+                uploaded.seek(0)
+                wb = load_workbook(uploaded, read_only=True, data_only=True)
+                sheet = wb.active
+                by_order = {ws.stage.order_num: ws for ws in topic.stages.select_related("stage")}
+                by_name = {ws.stage.name.strip().lower(): ws for ws in by_order.values()}
+                updated = 0
+                for row in sheet.iter_rows(min_row=2, values_only=True):
+                    if not row or len(row) < 3:
+                        continue
+                    order, name, raw_date = row[0], row[1], row[2]
+                    if raw_date is None:
+                        continue
+                    target = None
+                    if isinstance(order, (int, float)) and int(order) in by_order:
+                        target = by_order[int(order)]
+                    elif name:
+                        target = by_name.get(str(name).strip().lower())
+                    if target is None:
+                        continue
+                    if hasattr(raw_date, "date"):
+                        new_date = raw_date.date()
+                    elif hasattr(raw_date, "year") and hasattr(raw_date, "month") and hasattr(raw_date, "day"):
+                        new_date = raw_date
+                    else:
+                        text = str(raw_date).strip().replace("/", "-").replace(".", "-")
+                        try:
+                            new_date = timezone.datetime.strptime(text[:10], "%Y-%m-%d").date()
+                        except ValueError:
+                            continue
+                    target.plan_date = new_date
+                    sync_stage_status(target, save=False)
+                    target.save()
+                    updated += 1
+                wb.close()
+            except Exception as exc:
+                messages.error(request, f"Не удалось прочитать файл плана: {exc}")
+                return redirect("topic_detail", pk=topic.pk)
+            log_action(user, "import_plan", "Topic", topic.id, f"Импорт плана из Excel: обновлено этапов {updated}", topic=topic)
+            if updated:
+                messages.success(request, f"План обновлён из Excel: изменено этапов {updated}.")
+            else:
+                messages.warning(request, "Файл прочитан, но подходящих строк с датами не найдено.")
+        else:
+            messages.error(request, "Проверьте файл плана (нужен .xlsx до 5 МБ).")
+    return redirect("topic_detail", pk=topic.pk)
+
+
+def _schedule_entries(user, group_id="", supervisor_id=""):
+    """Записи расписания защит с учётом прав доступа и фильтров."""
+    topics = _scope_topics(user).select_related("student", "student__group", "supervisor").prefetch_related("milestones")
+    if group_id.isdigit():
+        topics = topics.filter(student__group_id=int(group_id))
+    if supervisor_id.isdigit():
+        topics = topics.filter(supervisor_id=int(supervisor_id))
+    entries = []
+    for topic in topics:
+        defense = next((m for m in topic.milestones.all() if m.kind == Milestone.Kind.DEFENSE), None)
+        date = topic.defense_datetime.date() if topic.defense_datetime else (defense.date if defense else None)
+        if date is None and defense is None:
+            continue
+        entries.append({
+            "topic": topic,
+            "date": date,
+            "time": topic.defense_datetime.time() if topic.defense_datetime else None,
+            "room": topic.defense_room,
+            "commission": topic.defense_commission,
+            "admitted": topic.admitted_to_defense,
+            "grade": topic.defense_grade,
+            "status": defense.get_status_display() if defense else "Запланировано",
+        })
+    entries.sort(key=lambda e: (e["date"] or timezone.localdate().replace(year=2099), e["time"] or timezone.datetime.min.time()))
+    return entries
+
+
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
+def schedule_view(request):
+    group_id = (request.GET.get("group") or "").strip()
+    supervisor_id = (request.GET.get("supervisor") or "").strip()
+    entries = _schedule_entries(request.user, group_id, supervisor_id)
+    return render(request, "core/schedule.html", {
+        "entries": entries,
+        "groups": Group.objects.order_by("name"),
+        "supervisors": User.objects.filter(role__name=Role.SUPERVISOR).order_by("full_name"),
+        "group_filter": group_id,
+        "supervisor_filter": supervisor_id,
+        "today": timezone.localdate(),
+    })
+
+
+def _ics_escape(value):
+    return str(value).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
+def schedule_export_ics(request):
+    """Экспорт расписания защит в iCalendar (.ics)."""
+    entries = _schedule_entries(request.user, request.GET.get("group", ""), request.GET.get("supervisor", ""))
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//VKR Tracker//Defense Schedule//RU", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"]
+    for e in entries:
+        if not e["date"]:
+            continue
+        dt_start = timezone.datetime.combine(e["date"], e["time"] or timezone.datetime.min.time())
+        dt_end = dt_start + timedelta(hours=1)
+        lines += [
+            "BEGIN:VEVENT",
+            f"UID:defense-{e['topic'].pk}@vkr-tracker",
+            f"DTSTART:{dt_start:%Y%m%dT%H%M%S}",
+            f"DTEND:{dt_end:%Y%m%dT%H%M%S}",
+            f"SUMMARY:{_ics_escape('Защита ВКР: ' + e['topic'].student.full_name)}",
+            f"DESCRIPTION:{_ics_escape(e['topic'].title + ' | Руководитель: ' + e['topic'].supervisor.full_name + ' | Аудитория: ' + (e['room'] or '-'))}",
+            f"LOCATION:{_ics_escape(e['room'] or 'Не указана')}",
+            "END:VEVENT",
+        ]
+    lines.append("END:VCALENDAR")
+    resp = HttpResponse("\r\n".join(lines) + "\r\n", content_type="text/calendar; charset=utf-8")
+    resp["Content-Disposition"] = 'attachment; filename="vkr_defenses.ics"'
+    return resp
+
+
+@role_required(Role.SUPERVISOR, Role.ADMIN, Role.NORMOCONTROLLER)
+def schedule_export_xlsx(request):
+    """Итоговая ведомость по защитам (с фильтром по группе)."""
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill, Alignment
+        from openpyxl.utils import get_column_letter
+    except Exception:
+        messages.error(request, "Для экспорта ведомости нужен пакет openpyxl.")
+        return redirect("schedule")
+    entries = _schedule_entries(request.user, request.GET.get("group", ""), request.GET.get("supervisor", ""))
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Ведомость защит"
+    headers = ["N", "Группа", "Студент", "Тема ВКР", "Руководитель", "Допуск", "Оценка", "Дата защиты", "Время", "Аудитория", "Комиссия"]
+    ws.append(headers)
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="1F4E79")
+        cell.alignment = Alignment(wrap_text=True)
+    for i, e in enumerate(entries, start=1):
+        t = e["topic"]
+        ws.append([
+            i, t.student.group.name if t.student.group else "", t.student.full_name, t.title,
+            t.supervisor.full_name, "Допущена" if t.admitted_to_defense else "Нет", t.defense_grade,
+            e["date"].strftime("%d.%m.%Y") if e["date"] else "",
+            e["time"].strftime("%H:%M") if e["time"] else "",
+            e["room"], e["commission"],
+        ])
+    for idx, width in enumerate([5, 18, 28, 55, 28, 12, 12, 14, 8, 16, 40], start=1):
+        ws.column_dimensions[get_column_letter(idx)].width = width
+    ws.freeze_panes = "A2"
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    resp = HttpResponse(buf.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp["Content-Disposition"] = 'attachment; filename="vkr_defense_sheet.xlsx"'
+    return resp

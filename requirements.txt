@@ -4,3 +4,4 @@ psycopg2-binary>=2.9
 openpyxl>=3.1
 Pillow>=10.0
 weasyprint>=60.0
+coverage>=7.0

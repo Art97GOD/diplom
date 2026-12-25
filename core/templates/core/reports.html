@@ -54,6 +54,15 @@
 {% endif %}
 
 <div class="card card-stat mt-4">
+  <div class="card-header bg-white"><strong>Графическая аналитика (статусы, просрочки по группам, прогресс)</strong></div>
+  <div class="card-body row g-4 align-items-center">
+    <div class="col-lg-4"><div class="small text-muted mb-2">Статусы этапов</div>{{ status_chart|safe }}</div>
+    <div class="col-lg-4"><div class="small text-muted mb-2">Просроченные этапы по группам</div><div class="chart-box">{{ group_chart|safe }}</div></div>
+    <div class="col-lg-4"><div class="small text-muted mb-2">Прогресс по темам</div><div class="chart-box">{{ topic_chart|safe }}</div></div>
+  </div>
+</div>
+
+<div class="card card-stat mt-4">
   <div class="card-header bg-white"><strong>Аналитика прогресса по темам</strong></div>
   <div class="card-body">
     {% for r in rows %}

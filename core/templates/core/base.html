@@ -20,6 +20,9 @@
     .cal-item.overdue { background:#fde8e8; color:#b02a37; }
     .cal-item.done { background:#e8f5ee; color:#146c43; }
     .cal-item.milestone { background:#fff3cd; color:#8a6d00; }
+    .chart-box { border:1px solid #e5eaf1; border-radius:6px; background:#fff; padding:12px; }
+    .timeline-item { border-left:3px solid #4a76a8; padding:0 0 12px 12px; margin-left:6px; }
+    .timeline-item .timeline-kind { font-size:.75rem; color:#4a76a8; font-weight:600; }
     @media print { .sidebar, .no-print { display:none !important; } main { width:100% !important; margin:0 !important; padding:0 !important; } body { background:#fff; } }
   </style>
 </head>
@@ -34,15 +37,18 @@
         <span class="text-secondary">{{ user.role.title|default:"Пользователь" }}</span>
       </div>
       <a href="{% url 'dashboard' %}" class="{% if request.path == '/' %}active{% endif %}">Дашборд</a>
-      {% if user.role.name == 'supervisor' or user.role.name == 'admin' or user.is_superuser %}
+      {% if user.role.name == 'supervisor' or user.role.name == 'admin' or user.role.name == 'normocontroller' or user.is_superuser %}
       <a href="{% url 'topic_list' %}" class="{% if '/topics/' in request.path and '/control' not in request.path %}active{% endif %}">Темы ВКР</a>
       <a href="{% url 'calendar' %}" class="{% if '/calendar' in request.path %}active{% endif %}">Календарь</a>
       <a href="{% url 'control_center' %}" class="{% if '/control' in request.path %}active{% endif %}">Контроль сроков</a>
+      <a href="{% url 'schedule' %}" class="{% if '/schedule' in request.path %}active{% endif %}">Расписание защит</a>
       <a href="{% url 'reports' %}" class="{% if '/reports' in request.path %}active{% endif %}">Отчёты</a>
       <a href="{% url 'activity_log' %}" class="{% if '/activity' in request.path %}active{% endif %}">Журнал действий</a>
+      {% if user.role.name == 'supervisor' or user.role.name == 'admin' or user.is_superuser %}
       <a href="{% url 'reminder_settings' %}" class="{% if '/settings/' in request.path %}active{% endif %}">Настройки</a>
       <a href="{% url 'topic_create' %}">+ Создать тему</a>
       <a href="{% url 'topic_list' %}?status=pending">Заявки на согласование</a>
+      {% endif %}
       {% elif user.role.name == 'student' %}
       <a href="{% url 'topic_propose' %}" class="{% if '/topics/propose' in request.path %}active{% endif %}">Заявка на тему</a>
       {% endif %}
@@ -60,10 +66,11 @@
       {% if user.is_authenticated %}
       <div class="d-md-none mb-3 d-flex gap-2 flex-wrap no-print">
         <a class="btn btn-outline-primary btn-sm" href="{% url 'dashboard' %}">Дашборд</a>
-        {% if user.role.name == 'supervisor' or user.role.name == 'admin' or user.is_superuser %}
+        {% if user.role.name == 'supervisor' or user.role.name == 'admin' or user.role.name == 'normocontroller' or user.is_superuser %}
         <a class="btn btn-outline-primary btn-sm" href="{% url 'topic_list' %}">Темы</a>
         <a class="btn btn-outline-primary btn-sm" href="{% url 'calendar' %}">Календарь</a>
         <a class="btn btn-outline-primary btn-sm" href="{% url 'control_center' %}">Контроль</a>
+        <a class="btn btn-outline-primary btn-sm" href="{% url 'schedule' %}">Защиты</a>
         <a class="btn btn-outline-primary btn-sm" href="{% url 'reports' %}">Отчёты</a>
         <a class="btn btn-outline-primary btn-sm" href="{% url 'activity_log' %}">Журнал</a>
         {% endif %}

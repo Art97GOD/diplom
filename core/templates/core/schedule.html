@@ -1,0 +1,52 @@
+{% extends "core/base.html" %}
+{% block title %}Расписание защит{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h3 class="mb-0">Расписание защит и ведомость</h3>
+  <div class="d-flex gap-2">
+    <a class="btn btn-success" href="{% url 'schedule_export_xlsx' %}{% if group_filter %}?group={{ group_filter }}{% endif %}">Ведомость (.xlsx)</a>
+    <a class="btn btn-outline-primary" href="{% url 'schedule_export_ics' %}{% if group_filter %}?group={{ group_filter }}{% endif %}">Расписание (.ics)</a>
+  </div>
+</div>
+
+<form class="row g-2 mb-3" method="get">
+  <div class="col-md-4">
+    <select class="form-select" name="group">
+      <option value="">Все группы</option>
+      {% for g in groups %}<option value="{{ g.id }}" {% if group_filter == g.id|stringformat:'s' %}selected{% endif %}>{{ g.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-md-4">
+    <select class="form-select" name="supervisor">
+      <option value="">Все руководители</option>
+      {% for s in supervisors %}<option value="{{ s.id }}" {% if supervisor_filter == s.id|stringformat:'s' %}selected{% endif %}>{{ s.full_name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-outline-secondary">Применить</button></div>
+  <div class="col-auto"><a class="btn btn-outline-light border" href="{% url 'schedule' %}">Сброс</a></div>
+</form>
+
+<div class="card card-stat">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0 align-middle">
+      <thead class="table-light"><tr><th>Дата</th><th>Время</th><th>Студент / группа</th><th>Тема ВКР</th><th>Руководитель</th><th>Допуск</th><th>Оценка</th><th>Аудитория / комиссия</th></tr></thead>
+      <tbody>
+      {% for e in entries %}
+        <tr>
+          <td class="text-nowrap">{{ e.date|date:"d.m.Y"|default:"-" }}</td>
+          <td class="text-nowrap">{{ e.time|time:"H:i"|default:"-" }}</td>
+          <td><strong>{{ e.topic.student.full_name }}</strong><div class="small text-muted">{{ e.topic.student.group.name|default:"-" }}</div></td>
+          <td><a href="{% url 'topic_detail' e.topic.pk %}">{{ e.topic.title|truncatechars:65 }}</a></td>
+          <td>{{ e.topic.supervisor.full_name }}</td>
+          <td>{% if e.admitted %}<span class="badge bg-success">Допущена</span>{% else %}<span class="badge bg-secondary">Нет</span>{% endif %}</td>
+          <td>{{ e.grade|default:"-" }}</td>
+          <td class="small">{{ e.room|default:"-" }}{% if e.commission %}<div class="text-muted">{{ e.commission|truncatechars:80 }}</div>{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8" class="text-muted p-3">Защиты пока не запланированы. Назначьте дату в карточке темы (блок «Допуск и расписание защиты»).</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

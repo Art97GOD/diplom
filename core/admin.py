@@ -55,8 +55,8 @@ class MilestoneInline(admin.TabularInline):
 
 @admin.register(Topic)
 class TopicAdmin(admin.ModelAdmin):
-    list_display = ("title", "student", "supervisor", "approved_date", "status")
-    list_filter = ("status", "approved_date")
+    list_display = ("title", "student", "supervisor", "approved_date", "status", "admitted_to_defense", "defense_datetime")
+    list_filter = ("status", "approved_date", "admitted_to_defense")
     search_fields = ("title", "student__full_name", "supervisor__full_name")
     inlines = [WorkStageInline, MilestoneInline]
 
